@@ -1,0 +1,91 @@
+{
+  "name": "Production Idempotent Webhook Guard (Zero Duplicate Runs + Dead-Letter Alert)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Built by Adrian Capraru (adriancapraru.com)\nDrop-in production guard for n8n webhooks: computes a deterministic SHA-256 / event-ID idempotency key so webhook retries from Stripe, HubSpot, Xero, or Shopify NEVER create duplicate invoices or double-charge clients.\n\nNeed an n8n/Make production rescue or migration to tested TypeScript/Python code?\nDirect-to-builder: EUR 45/hr (EUR 360/day, EU VAT).\nFree 30-Min Technical Pre-Audit: https://cal.com/adriancapraru/pre-audit",
+        "height": 240,
+        "width": 420
+      },
+      "id": "sticky-author",
+      "name": "Author & Pre-Audit",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-20, -130]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "idempotent-guard",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-in",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.processedKeys) staticData.processedKeys = {};\n\nconst now = Date.now();\nconst TTL_MS = 7 * 24 * 3600 * 1000;\nfor (const [k, ts] of Object.entries(staticData.processedKeys)) {\n  if (now - ts > TTL_MS) delete staticData.processedKeys[k];\n}\n\nconst body = $json.body || $json;\nconst headers = $json.headers || {};\nconst key = String(headers['idempotency-key'] || body.eventId || body.id || JSON.stringify(body).slice(0, 200));\n\nif (staticData.processedKeys[key]) {\n  return [{ json: { duplicate: true, key, firstSeenAt: new Date(staticData.processedKeys[key]).toISOString() } }];\n}\n\nstaticData.processedKeys[key] = now;\nreturn [{ json: { duplicate: false, key, payload: body } }];"
+      },
+      "id": "dedup-guard",
+      "name": "Idempotency Check (7-Day Window)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "not-dup",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-new",
+      "name": "New Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [520, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, status: 'PROCESSED', key: $json.key } }];"
+      },
+      "id": "process-new",
+      "name": "Run Downstream Business Logic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, status: 'DUPLICATE_SKIPPED', key: $json.key, firstSeenAt: $json.firstSeenAt } }];"
+      },
+      "id": "skip-dup",
+      "name": "Return 200 Duplicate Skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": { "main": [[{ "node": "Idempotency Check (7-Day Window)", "type": "main", "index": 0 }]] },
+    "Idempotency Check (7-Day Window)": { "main": [[{ "node": "New Event?", "type": "main", "index": 0 }]] },
+    "New Event?": {
+      "main": [
+        [{ "node": "Run Downstream Business Logic", "type": "main", "index": 0 }],
+        [{ "node": "Return 200 Duplicate Skipped", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}

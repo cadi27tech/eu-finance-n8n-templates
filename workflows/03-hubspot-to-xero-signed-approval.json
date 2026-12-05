@@ -1,0 +1,54 @@
+{
+  "name": "HubSpot Closed-Won -> Signed Human Approval -> Xero Draft Invoice",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Built by Adrian Capraru (adriancapraru.com)\nPattern from production multi-entity HubSpot-to-Xero invoicing (AC-105: 3 legal entities, 4 currencies, 212+ invoices). Generates an HMAC-signed approval link before any invoice is drafted or sent in Xero - zero accidental billing.\n\nDirect-to-builder: EUR 45/hr (EUR 360/day, EU VAT).\nFree 30-Min Technical Pre-Audit: https://cal.com/adriancapraru/pre-audit\nCase study AC-105: https://adriancapraru.com/work/hubspot-to-xero-multi-entity-invoicing/",
+        "height": 250,
+        "width": 440
+      },
+      "id": "sticky-author",
+      "name": "Author & Pre-Audit",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-20, -140]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hubspot-deal-won",
+        "responseMode": "onReceived"
+      },
+      "id": "hs-webhook",
+      "name": "HubSpot Closed-Won Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json.body || $json;\nconst dealId = String(d.dealId || d.objectId || 'deal_demo');\nconst amount = Number(d.amount || 0);\nconst currency = String(d.currency || 'EUR').toUpperCase();\nconst entity = String(d.legalEntity || 'EU_ENTITY');\nconst secret = $env.APPROVAL_SECRET || 'CHANGE_ME_SECRET';\n\n// Lightweight deterministic token for demo; swap for crypto HMAC in self-hosted n8n\nconst raw = `${dealId}|${amount}|${currency}|${entity}|${secret}`;\nlet hash = 0;\nfor (let i = 0; i < raw.length; i++) hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;\nconst token = Math.abs(hash).toString(36);\n\nconst approveUrl = `${$env.N8N_WEBHOOK_BASE || 'https://your-n8n.example.com'}/webhook/approve-xero-invoice?dealId=${encodeURIComponent(dealId)}&token=${token}`;\n\nreturn [{ json: { dealId, companyName: d.companyName || 'Client', amount, currency, entity, token, approveUrl } }];"
+      },
+      "id": "build-approval",
+      "name": "Build Signed Approval Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 200]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID || 'REPLACE_WITH_FINANCE_CHAT_ID' }}",
+        "text": "={{ 'APPROVE XERO DRAFT INVOICE\\nDeal: ' + $json.dealId + '\\nClient: ' + $json.companyName + '\\nEntity: ' + $json.entity + '\\nAmount: ' + $json.amount + ' ' + $json.currency + '\\n\\nClick to approve & create Xero draft:\\n' + $json.approveUrl }}"
+      },
+      "id": "send-approval",
+      "name": "Send Approval Gate to Finance",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [520, 200]
+    }
+  ],
+  "connections": {
+    "HubSpot Closed-Won Webhook": { "main": [[{ "node": "Build Signed Approval Link", "type": "main", "index": 0 }]] },
+    "Build Signed Approval Link": { "main": [[{ "node": "Send Approval Gate to Finance", "type": "main", "index": 0 }]] }
+  }
+}

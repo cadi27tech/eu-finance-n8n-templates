@@ -1,0 +1,123 @@
+{
+  "name": "EU VIES VAT Validator + Xero Draft Bill (Human-in-the-Loop)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Built by Adrian Capraru (adriancapraru.com)\nProduction EU finance-ops pattern: validates supplier EU VAT numbers against the official European Commission VIES API before creating a DRAFT bill in Xero for human approval.\n\nNeed production hardening, EU-hosted AI bills extraction (99.8% accuracy at <$0.01/doc), or custom Xero/Exact/HubSpot builds?\nDirect-to-builder: EUR 45/hr (EUR 360/day, EU VAT).\nFree 30-Min Technical Pre-Audit: https://cal.com/adriancapraru/pre-audit\nPortfolio: https://adriancapraru.com/work",
+        "height": 260,
+        "width": 420
+      },
+      "id": "sticky-author",
+      "name": "Author & Pre-Audit",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-20, -140]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vies-xero-draft",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-in",
+      "name": "Incoming Bill Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || $json;\nconst rawVat = String(b.vatNumber || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();\nconst countryCode = rawVat.slice(0, 2);\nconst vatNumber = rawVat.slice(2);\nreturn [{ json: { ...b, countryCode, vatNumber, idempotencyKey: `${b.supplierName || 'sup'}_${b.invoiceNumber || Date.now()}` } }];"
+      },
+      "id": "parse-vat",
+      "name": "Normalize EU VAT & Key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"countryCode\": \"{{ $json.countryCode }}\",\n  \"vatNumber\": \"{{ $json.vatNumber }}\"\n}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "vies-check",
+      "name": "Check Official EU VIES API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 200],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "vies-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-valid",
+      "name": "VAT Valid in VIES?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 200]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "https://api.xero.com/api.xro/2.0/Invoices",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Idempotency-Key", "value": "={{ $('Normalize EU VAT & Key').item.json.idempotencyKey }}" },
+            { "name": "xero-tenant-id", "value": "={{ $env.XERO_TENANT_ID || 'REPLACE_XERO_TENANT_ID' }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"Invoices\": [{\n    \"Type\": \"ACCPAY\",\n    \"Status\": \"DRAFT\",\n    \"Contact\": { \"Name\": \"{{ $('Normalize EU VAT & Key').item.json.supplierName }}\" },\n    \"InvoiceNumber\": \"{{ $('Normalize EU VAT & Key').item.json.invoiceNumber }}\",\n    \"CurrencyCode\": \"{{ $('Normalize EU VAT & Key').item.json.currency || 'EUR' }}\",\n    \"LineItems\": [{\n      \"Description\": \"VIES Verified ({{ $json.name || 'EU VAT Valid' }}) - {{ $('Normalize EU VAT & Key').item.json.description || 'Supplier Bill' }}\",\n      \"Quantity\": 1,\n      \"UnitAmount\": {{ Number($('Normalize EU VAT & Key').item.json.netAmount || 0) }},\n      \"AccountCode\": \"{{ $('Normalize EU VAT & Key').item.json.accountCode || '400' }}\"\n    }]\n  }]\n}"
+      },
+      "id": "xero-draft",
+      "name": "Create Xero DRAFT Bill (Idempotent)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orig = $('Normalize EU VAT & Key').item.json;\nreturn [{ json: { status: 'REVIEW_REQUIRED', reason: 'VIES VAT invalid or service unavailable', supplier: orig.supplierName, vat: orig.countryCode + orig.vatNumber, invoiceNumber: orig.invoiceNumber } }];"
+      },
+      "id": "flag-review",
+      "name": "Flag for Finance Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 300]
+    }
+  ],
+  "connections": {
+    "Incoming Bill Webhook": { "main": [[{ "node": "Normalize EU VAT & Key", "type": "main", "index": 0 }]] },
+    "Normalize EU VAT & Key": { "main": [[{ "node": "Check Official EU VIES API", "type": "main", "index": 0 }]] },
+    "Check Official EU VIES API": { "main": [[{ "node": "VAT Valid in VIES?", "type": "main", "index": 0 }]] },
+    "VAT Valid in VIES?": {
+      "main": [
+        [{ "node": "Create Xero DRAFT Bill (Idempotent)", "type": "main", "index": 0 }],
+        [{ "node": "Flag for Finance Review", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}
