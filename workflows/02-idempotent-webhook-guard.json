@@ -1,17 +1,70 @@
 {
-  "name": "Production Idempotent Webhook Guard (Zero Duplicate Runs + Dead-Letter Alert)",
+  "name": "Production Idempotent Webhook Guard (Zero Duplicate Runs + Deduplication)",
   "nodes": [
     {
       "parameters": {
-        "content": "## Built by Adrian Capraru (adriancapraru.com)\nDrop-in production guard for n8n webhooks: computes a deterministic SHA-256 / event-ID idempotency key so webhook retries from Stripe, HubSpot, Xero, or Shopify NEVER create duplicate invoices or double-charge clients.\n\nNeed an n8n/Make production rescue or migration to tested TypeScript/Python code?\nDirect-to-builder: EUR 45/hr (EUR 360/day, EU VAT).\nFree 30-Min Technical Pre-Audit: https://cal.com/adriancapraru/pre-audit",
-        "height": 240,
-        "width": 420
+        "content": "## Production Idempotent Webhook Guard\n\n### Who is this for?\nOperations, finance, and SaaS teams receiving webhooks from Stripe, HubSpot, Xero, Shopify, or ERP tools where network retries can trigger duplicate invoices, double charges, or duplicate CRM records.\n\n### How it works\n1. **Receives** any POST webhook at `/webhook/idempotent-guard`.\n2. **Computes** a deterministic deduplication key from `Idempotency-Key` header, `body.eventId`, `body.id`, or payload prefix, and checks workflow static data across a rolling **7-day TTL window** (auto-pruning expired keys).\n3. **Branches cleanly:**\n   - **New event (`duplicate === false`):** Records the key timestamp and executes downstream business logic.\n   - **Duplicate replay (`duplicate === true`):** Short-circuits safely and returns HTTP `200` (`DUPLICATE_SKIPPED`) so the upstream sender stops retrying without re-running mutations.\n\n### Setup steps\n1. Import this workflow and activate it to generate your live webhook URL.\n2. Replace **Run Downstream Business Logic** with your actual Xero, HubSpot, Stripe, or database write nodes.\n3. For high-throughput or multi-worker queue mode, swap `$getWorkflowStaticData('global')` for a Redis `SET NX EX` or Postgres `INSERT ... ON CONFLICT DO NOTHING` check.\n4. Test by sending the same POST JSON twice (`{\"eventId\": \"evt_001\", \"amount\": 500}`): the first call returns `PROCESSED`, the second returns `DUPLICATE_SKIPPED`.\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 640,
+        "width": 440,
+        "color": 7
       },
-      "id": "sticky-author",
-      "name": "Author & Pre-Audit",
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-20, -130]
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Ingest & Deduplicate (7-Day TTL)\nReceives the webhook POST, cleans keys older than 7 days, extracts the idempotency key from header or event ID, and flags whether this event has already been processed.",
+        "height": 340,
+        "width": 500,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Ingest & Check Key",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Strict Deduplication Gate\nAllows execution ONLY when `duplicate === false`. Any retry with a previously seen key is diverted to the safe HTTP 200 short-circuit branch.",
+        "height": 340,
+        "width": 280,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Decision Gate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [480, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3a. New Event -> Run Business Logic\nConnect your Xero, Stripe, HubSpot, or ERP write nodes here. Guaranteed to execute at most once per unique event ID.",
+        "height": 240,
+        "width": 340,
+        "color": 4
+      },
+      "id": "sticky-step-3a",
+      "name": "Step 3a - Process New Event",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [780, -30]
+    },
+    {
+      "parameters": {
+        "content": "### 3b. Duplicate -> Return HTTP 200 Safely\nAcknowledges the retry cleanly (`DUPLICATE_SKIPPED` + `firstSeenAt`) so Stripe/HubSpot stops retrying without duplicating writes.",
+        "height": 240,
+        "width": 340,
+        "color": 3
+      },
+      "id": "sticky-step-3b",
+      "name": "Step 3b - Skip Duplicate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [780, 240]
     },
     {
       "parameters": {
@@ -23,7 +76,7 @@
       "name": "Webhook Trigger",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 200]
+      "position": [40, 220]
     },
     {
       "parameters": {
@@ -33,7 +86,7 @@
       "name": "Idempotency Check (7-Day Window)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [260, 200]
+      "position": [280, 220]
     },
     {
       "parameters": {
@@ -55,7 +108,7 @@
       "name": "New Event?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [520, 200]
+      "position": [560, 220]
     },
     {
       "parameters": {
@@ -65,7 +118,7 @@
       "name": "Run Downstream Business Logic",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [780, 120]
+      "position": [900, 90]
     },
     {
       "parameters": {
@@ -75,7 +128,7 @@
       "name": "Return 200 Duplicate Skipped",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [780, 300]
+      "position": [900, 360]
     }
   ],
   "connections": {

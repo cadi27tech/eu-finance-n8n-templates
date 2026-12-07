@@ -1,17 +1,57 @@
 {
-  "name": "HubSpot Closed-Won -> Signed Human Approval -> Xero Draft Invoice",
+  "name": "HubSpot Closed-Won to Signed Human Approval Gate for Xero Draft Invoices",
   "nodes": [
     {
       "parameters": {
-        "content": "## Built by Adrian Capraru (adriancapraru.com)\nPattern from production multi-entity HubSpot-to-Xero invoicing (AC-105: 3 legal entities, 4 currencies, 212+ invoices). Generates an HMAC-signed approval link before any invoice is drafted or sent in Xero - zero accidental billing.\n\nDirect-to-builder: EUR 45/hr (EUR 360/day, EU VAT).\nFree 30-Min Technical Pre-Audit: https://cal.com/adriancapraru/pre-audit\nCase study AC-105: https://adriancapraru.com/work/hubspot-to-xero-multi-entity-invoicing/",
-        "height": 250,
-        "width": 440
+        "content": "## HubSpot Closed-Won -> Signed Human Approval Gate\n\n### Who is this for?\nMulti-entity B2B finance teams and agencies that want closed-won HubSpot deals converted into Xero draft invoices ONLY after a finance owner explicitly approves the entity, amount, and currency.\n\n### How it works\n1. **Receives** a HubSpot Closed-Won deal webhook (`dealId`, `companyName`, `amount`, `currency`, `legalEntity`).\n2. **Generates** a deterministic signed approval URL bound to the deal ID, amount, currency, legal entity, and `APPROVAL_SECRET`.\n3. **Sends** the structured approval card to your finance approver in Telegram (or swap for Slack/Email) with a single click-to-approve link before any Xero draft invoice is created.\n\n### Setup steps\n1. Set environment variables: `APPROVAL_SECRET`, `N8N_WEBHOOK_BASE`, and `TELEGRAM_CHAT_ID`.\n2. Attach your **Telegram API** credential on **Send Approval Gate to Finance** (or replace with Slack/Email).\n3. Pair with a receiver webhook at `/webhook/approve-xero-invoice` that verifies `token` against `APPROVAL_SECRET` before calling the Xero Draft Invoice API.\n4. Test with POST JSON:\n```json\n{\n  \"dealId\": \"991024\",\n  \"companyName\": \"Acme Europe GmbH\",\n  \"amount\": 4500,\n  \"currency\": \"EUR\",\n  \"legalEntity\": \"EU_ENTITY\"\n}\n```\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 620,
+        "width": 440,
+        "color": 7
       },
-      "id": "sticky-author",
-      "name": "Author & Pre-Audit",
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-20, -140]
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Receive HubSpot Closed-Won Deal\nTriggers via `POST /hubspot-deal-won` with `responseMode: onReceived` so HubSpot receives an immediate HTTP 200 acknowledgement.",
+        "height": 340,
+        "width": 260,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - HubSpot Trigger",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Sign Approval Link\nBinds `dealId`, `amount`, `currency`, and `legalEntity` with `APPROVAL_SECRET` into a signed approval URL. In self-hosted n8n, swap the lightweight hash for `crypto.createHmac('sha256', secret)`.",
+        "height": 340,
+        "width": 280,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Build Signed Token",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Human-in-the-Loop Finance Gate\nSends deal details + signed approval link to the finance channel. No invoice is drafted or sent in Xero until a person clicks approve.",
+        "height": 340,
+        "width": 280,
+        "color": 4
+      },
+      "id": "sticky-step-3",
+      "name": "Step 3 - Finance Approval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [540, 40]
     },
     {
       "parameters": {
@@ -23,7 +63,7 @@
       "name": "HubSpot Closed-Won Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 200]
+      "position": [40, 220]
     },
     {
       "parameters": {
@@ -33,7 +73,7 @@
       "name": "Build Signed Approval Link",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [260, 200]
+      "position": [320, 220]
     },
     {
       "parameters": {
@@ -44,7 +84,7 @@
       "name": "Send Approval Gate to Finance",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [520, 200]
+      "position": [620, 220]
     }
   ],
   "connections": {
