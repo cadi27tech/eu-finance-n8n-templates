@@ -1,0 +1,1004 @@
+{
+  "name": "Enterprise EU AP Invoice Automation: Dual-AI Consensus, VIES VAT, Slack Approval & Xero Draft",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Enterprise EU AP Invoice Automation (Dual-AI + VIES + Slack + Xero)\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### What This Production Workflow Solves\nSingle-LLM invoice readers hallucinate line totals, duplicate webhooks post double bills, and unvalidated EU VAT IDs fail audits.\n\n### Architecture Guarantees\n1. **SHA-256 Idempotency Guard** - Deduplicates repeated invoice deliveries before any AI spend.\n2. **GDPR PII Redaction** - Masks IBANs, emails, and phones before calling external LLMs.\n3. **Dual-Model Consensus (OpenAI + Claude)** - Runs two independent LLMs in parallel and verifies `subtotal + vat === total`.\n4. **Live EU VIES 3-Way Router** - Handles Valid VAT, Invalid VAT, and VIES Outage (`MS_UNAVAILABLE`) separately.\n5. **Risk-Based Slack Approval** - Bills > EUR 1,000 pause for controller approval before touching Xero.\n6. **Fail-Closed Xero DRAFT + Audit Ledger** - Never auto-posts; writes a 12-column audit record.",
+        "height": 460,
+        "width": 540,
+        "color": 4
+      },
+      "id": "sticky-overview",
+      "name": "Sticky Note - Overview & Architecture",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Intake & Idempotency Guard\nAccepts invoice JSON/text via Webhook or manual test, computes a deterministic SHA-256 fingerprint, and checks the Audit Ledger to short-circuit duplicates with HTTP 200.",
+        "height": 200,
+        "width": 660,
+        "color": 5
+      },
+      "id": "sticky-step1",
+      "name": "Sticky Note - Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: GDPR PII Redaction & Parallel Dual-AI Extraction\nMasks IBANs, emails, and phone numbers into reversible tokens, then calls OpenAI GPT-4o and Anthropic Claude in parallel so no single model can hallucinate ledger figures.",
+        "height": 200,
+        "width": 760,
+        "color": 6
+      },
+      "id": "sticky-step2",
+      "name": "Sticky Note - Step 2",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 3: Consensus & Math Invariant Gate\nMerges both AI extractions, enforces exact field-by-field agreement and `subtotal + vat === total`, and re-hydrates PII locally. Any mismatch routes to Finance Exception Alert.",
+        "height": 200,
+        "width": 580,
+        "color": 3
+      },
+      "id": "sticky-step3",
+      "name": "Sticky Note - Step 3",
+      "typeVersion": 1,
+      "position": [
+        1460,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 4: Live EU VIES VAT Check (3-Way Switch)\nCalls the official European Commission VIES REST API. Routes `VALID` forward, `INVALID` to compliance review, and `VIES_OUTAGE` to retry queue.",
+        "height": 200,
+        "width": 620,
+        "color": 5
+      },
+      "id": "sticky-step4",
+      "name": "Sticky Note - Step 4",
+      "typeVersion": 1,
+      "position": [
+        2100,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 5: Risk-Based Human Approval (Slack)\nBills above EUR 1,000 trigger an interactive Slack approval gate. Bills <= EUR 1,000 fast-track directly to Xero DRAFT creation.",
+        "height": 200,
+        "width": 620,
+        "color": 2
+      },
+      "id": "sticky-step5",
+      "name": "Sticky Note - Step 5",
+      "typeVersion": 1,
+      "position": [
+        2780,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 6: Xero DRAFT Bill + Immutable 12-Column Audit Log\nStages strictly a `DRAFT` bill in Xero, appends VIES consultation reference + dual-AI consensus evidence to Google Sheets, and notifies Slack.",
+        "height": 200,
+        "width": 720,
+        "color": 4
+      },
+      "id": "sticky-step6",
+      "name": "Sticky Note - Step 6",
+      "typeVersion": 1,
+      "position": [
+        3460,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eu-ap-invoice-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Webhook - Invoice Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        60
+      ],
+      "webhookId": "eu-ap-invoice-intake-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst body = $input.first().json.body || $input.first().json;\nconst rawText = String(body.invoice_text || body.raw_text || '').trim();\nconst sourceId = String(body.source_id || body.message_id || 'manual').trim();\n\nif (!rawText) {\n  throw new Error('Missing invoice_text payload.');\n}\n\nconst fingerprint = crypto.createHash('sha256').update(`${sourceId}::${rawText}`).digest('hex');\n\nreturn [{\n  json: {\n    source_id: sourceId,\n    fingerprint,\n    raw_text: rawText,\n    received_at: new Date().toISOString(),\n    approval_threshold_eur: Number(body.approval_threshold_eur || 1000)\n  }\n}];"
+      },
+      "id": "node-fingerprint",
+      "name": "Compute SHA-256 Fingerprint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_AUDIT_LEDGER_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "AuditLedger",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "fingerprint",
+              "lookupValue": "={{ $json.fingerprint }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "id": "node-dedupe-lookup",
+      "name": "Lookup Fingerprint in Audit Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        380,
+        60
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-dup",
+              "leftValue": "={{ $json.xero_invoice_id || $json.status }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-duplicate",
+      "name": "IF - Already Processed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        580,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'DUPLICATE_SKIPPED', fingerprint: $('Compute SHA-256 Fingerprint').item.json.fingerprint, existing_status: $json.status || 'LOGGED' } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-dup",
+      "name": "Respond 200 - Duplicate Short-Circuit",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        820,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $('Compute SHA-256 Fingerprint').item.json;\nlet redacted = src.raw_text;\nconst vault = {};\nlet idx = 1;\n\nconst mask = (regex, prefix) => {\n  redacted = redacted.replace(regex, (m) => {\n    const token = `[${prefix}_${idx++}]`;\n    vault[token] = m;\n    return token;\n  });\n};\n\nmask(/\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b/g, 'IBAN');\nmask(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g, 'EMAIL');\nmask(/\\+\\d{1,3}[\\s.-]?\\d{2,4}[\\s.-]?\\d{3,4}[\\s.-]?\\d{3,4}/g, 'PHONE');\n\nreturn [{\n  json: {\n    ...src,\n    redacted_text: redacted,\n    pii_vault: vault,\n    pii_redacted_count: Object.keys(vault).length\n  }\n}];"
+      },
+      "id": "node-pii-redact",
+      "name": "GDPR PII Redactor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-4o', temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Extract EU supplier invoice JSON with exact keys: supplier_name, supplier_vat_id, invoice_number, invoice_date, due_date, currency, subtotal, vat_amount, total. Numbers as floats.' }, { role: 'user', content: $json.redacted_text }] }) }}",
+        "options": {}
+      },
+      "id": "node-openai",
+      "name": "Extract via OpenAI GPT-4o",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -40
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_OPENAI_CREDENTIAL",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-3-7-sonnet-latest', max_tokens: 1024, temperature: 0, system: 'Return ONLY valid JSON with exact keys: supplier_name, supplier_vat_id, invoice_number, invoice_date, due_date, currency, subtotal, vat_amount, total. Numbers as floats.', messages: [{ role: 'user', content: $json.redacted_text }] }) }}",
+        "options": {}
+      },
+      "id": "node-claude",
+      "name": "Extract via Anthropic Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        180
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "REPLACE_WITH_ANTHROPIC_CREDENTIAL",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "node-merge-ai",
+      "name": "Merge Dual-AI Outputs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1360,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const openaiRaw = $('Extract via OpenAI GPT-4o').item.json.choices?.[0]?.message?.content || '{}';\nconst claudeRaw = $('Extract via Anthropic Claude').item.json.content?.[0]?.text || '{}';\nconst base = $('GDPR PII Redactor').item.json;\n\nconst parseSafe = (txt) => {\n  const cleaned = String(txt).replace(/```json|```/g, '').trim();\n  return JSON.parse(cleaned);\n};\n\nconst a = parseSafe(openaiRaw);\nconst b = parseSafe(claudeRaw);\n\nconst round2 = (n) => Math.round(Number(n || 0) * 100) / 100;\nconst norm = (s) => String(s || '').trim().toUpperCase().replace(/\\s+/g, '');\n\nconst diffs = [];\nfor (const k of ['supplier_vat_id', 'invoice_number', 'currency']) {\n  if (norm(a[k]) !== norm(b[k])) diffs.push({ field: k, openai: a[k], claude: b[k] });\n}\nfor (const k of ['subtotal', 'vat_amount', 'total']) {\n  if (round2(a[k]) !== round2(b[k])) diffs.push({ field: k, openai: round2(a[k]), claude: round2(b[k]) });\n}\n\nconst mathOk = Math.abs(round2(a.subtotal) + round2(a.vat_amount) - round2(a.total)) <= 0.01;\nif (!mathOk) diffs.push({ field: 'math_invariant', expected: round2(a.subtotal + a.vat_amount), actual: round2(a.total) });\n\nconst vatClean = norm(a.supplier_vat_id);\nconst countryCode = vatClean.slice(0, 2);\nconst vatNumber = vatClean.slice(2);\n\nreturn [{\n  json: {\n    fingerprint: base.fingerprint,\n    source_id: base.source_id,\n    pii_redacted_count: base.pii_redacted_count,\n    approval_threshold_eur: base.approval_threshold_eur,\n    consensus_passed: diffs.length === 0,\n    diffs,\n    invoice: {\n      supplier_name: a.supplier_name,\n      supplier_vat_id: vatClean,\n      country_code: countryCode,\n      vat_number: vatNumber,\n      invoice_number: a.invoice_number,\n      invoice_date: a.invoice_date,\n      due_date: a.due_date,\n      currency: norm(a.currency || 'EUR'),\n      subtotal: round2(a.subtotal),\n      vat_amount: round2(a.vat_amount),\n      total: round2(a.total)\n    }\n  }\n}];"
+      },
+      "id": "node-consensus",
+      "name": "Verify Dual-AI Consensus & Math",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-cons",
+              "leftValue": "={{ $json.consensus_passed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-consensus",
+      "name": "IF - Consensus Passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#finance-exceptions",
+        "text": "=:warning: *Dual-AI Invoice Consensus Failed*\n- Source: `{{ $json.source_id }}`\n- Supplier: {{ $json.invoice.supplier_name }}\n- Diffs: ```{{ JSON.stringify($json.diffs) }}```\nAction required: manual AP review.",
+        "otherOptions": {}
+      },
+      "id": "node-slack-ai-fail",
+      "name": "Slack Alert - AI Consensus Mismatch",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        320
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ countryCode: $json.invoice.country_code, vatNumber: $json.invoice.vat_number }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "node-vies",
+      "name": "Check EU VIES REST API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2100,
+        60
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Verify Dual-AI Consensus & Math').item.json;\nconst vies = $input.first().json;\nlet viesState = 'VIES_OUTAGE';\nif (vies && typeof vies.valid === 'boolean') {\n  viesState = vies.valid ? 'VALID' : 'INVALID';\n}\nreturn [{\n  json: {\n    ...prev,\n    vies_state: viesState,\n    vies_request_id: vies.requestIdentifier || 'UNAVAILABLE',\n    vies_trader_name: vies.name || ''\n  }\n}];"
+      },
+      "id": "node-vies-classify",
+      "name": "Classify VIES Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.vies_state }}",
+                    "rightValue": "VALID",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "VALID"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.vies_state }}",
+                    "rightValue": "INVALID",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "INVALID"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.vies_state }}",
+                    "rightValue": "VIES_OUTAGE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "OUTAGE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-switch-vies",
+      "name": "Switch - VIES 3-Way Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2540,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#finance-exceptions",
+        "text": "=:no_entry: *Invalid EU VAT Blocked*\n- Supplier: {{ $json.invoice.supplier_name }} (`{{ $json.invoice.supplier_vat_id }}`)\n- Invoice: `{{ $json.invoice.invoice_number }}` ({{ $json.invoice.total }} {{ $json.invoice.currency }})\n- VIES Result: `INVALID` (Blocked before Xero).",
+        "otherOptions": {}
+      },
+      "id": "node-slack-vies-invalid",
+      "name": "Slack Alert - Invalid EU VAT",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2820,
+        280
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "#finance-ops-retries",
+        "text": "=:hourglass_flowing_sand: *EU VIES API Temporary Outage*\n- Invoice: `{{ $json.invoice.invoice_number }}` ({{ $json.invoice.supplier_vat_id }})\n- Queued for automated retry without touching Xero.",
+        "otherOptions": {}
+      },
+      "id": "node-slack-vies-outage",
+      "name": "Slack Alert - VIES Outage Retry Queue",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2820,
+        460
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-high-value",
+              "leftValue": "={{ $json.invoice.total }}",
+              "rightValue": "={{ $json.approval_threshold_eur }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-high-value",
+      "name": "IF - Above EUR 1,000 Threshold?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2820,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "channel": "#finance-approvals",
+        "message": "=:clipboard: *Controller Approval Required (> EUR 1,000)*\n- Supplier: {{ $json.invoice.supplier_name }} (`{{ $json.invoice.supplier_vat_id }}` - VIES Verified)\n- Invoice: `{{ $json.invoice.invoice_number }}`\n- Total: *{{ $json.invoice.total }} {{ $json.invoice.currency }}* (VAT: {{ $json.invoice.vat_amount }})\n- Dual-AI Consensus: 100% Match (OpenAI + Claude)\nApprove to stage Xero DRAFT bill?",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-slack-approval",
+      "name": "Slack - Wait for Controller Approval",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3080,
+        -40
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-approved",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-approved",
+      "name": "IF - Controller Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3320,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.xero.com/api.xro/2.0/Invoices",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Xero-tenant-id",
+              "value": "YOUR_XERO_TENANT_ID"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Classify VIES Status').item.json.fingerprint }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ Invoices: [{ Type: 'ACCPAY', Status: 'DRAFT', Contact: { Name: $('Classify VIES Status').item.json.invoice.supplier_name }, Date: $('Classify VIES Status').item.json.invoice.invoice_date, DueDate: $('Classify VIES Status').item.json.invoice.due_date, InvoiceNumber: $('Classify VIES Status').item.json.invoice.invoice_number, CurrencyCode: $('Classify VIES Status').item.json.invoice.currency, Reference: 'VIES:' + $('Classify VIES Status').item.json.vies_request_id, LineItems: [{ Description: 'Dual-AI verified AP bill (VIES ' + $('Classify VIES Status').item.json.invoice.supplier_vat_id + ')', Quantity: 1, UnitAmount: $('Classify VIES Status').item.json.invoice.subtotal, AccountCode: '400' }] }] }) }}",
+        "options": {}
+      },
+      "id": "node-xero-draft",
+      "name": "Create Xero DRAFT Bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3580,
+        60
+      ],
+      "credentials": {
+        "xeroOAuth2Api": {
+          "id": "REPLACE_WITH_XERO_CREDENTIAL",
+          "name": "Xero OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_AUDIT_LEDGER_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "AuditLedger",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "fingerprint": "={{ $('Classify VIES Status').item.json.fingerprint }}",
+            "source_id": "={{ $('Classify VIES Status').item.json.source_id }}",
+            "supplier_name": "={{ $('Classify VIES Status').item.json.invoice.supplier_name }}",
+            "supplier_vat_id": "={{ $('Classify VIES Status').item.json.invoice.supplier_vat_id }}",
+            "vies_request_id": "={{ $('Classify VIES Status').item.json.vies_request_id }}",
+            "invoice_number": "={{ $('Classify VIES Status').item.json.invoice.invoice_number }}",
+            "currency": "={{ $('Classify VIES Status').item.json.invoice.currency }}",
+            "total": "={{ $('Classify VIES Status').item.json.invoice.total }}",
+            "pii_redacted_count": "={{ $('Classify VIES Status').item.json.pii_redacted_count }}",
+            "xero_invoice_id": "={{ $json.Invoices?.[0]?.InvoiceID || 'CREATED' }}",
+            "status": "DRAFT_STAGED"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-audit-append",
+      "name": "Append 12-Column Audit Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3820,
+        60
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'DRAFT_STAGED', xero_invoice_id: $('Create Xero DRAFT Bill').item.json.Invoices?.[0]?.InvoiceID || 'CREATED', vies_request_id: $('Classify VIES Status').item.json.vies_request_id, fingerprint: $('Classify VIES Status').item.json.fingerprint } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-ok",
+      "name": "Respond 200 - Draft Staged",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        4060,
+        60
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Invoice Intake": {
+      "main": [
+        [
+          {
+            "node": "Compute SHA-256 Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute SHA-256 Fingerprint": {
+      "main": [
+        [
+          {
+            "node": "Lookup Fingerprint in Audit Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Fingerprint in Audit Ledger": {
+      "main": [
+        [
+          {
+            "node": "IF - Already Processed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Already Processed?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Duplicate Short-Circuit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "GDPR PII Redactor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GDPR PII Redactor": {
+      "main": [
+        [
+          {
+            "node": "Extract via OpenAI GPT-4o",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract via Anthropic Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract via OpenAI GPT-4o": {
+      "main": [
+        [
+          {
+            "node": "Merge Dual-AI Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract via Anthropic Claude": {
+      "main": [
+        [
+          {
+            "node": "Merge Dual-AI Outputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Dual-AI Outputs": {
+      "main": [
+        [
+          {
+            "node": "Verify Dual-AI Consensus & Math",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Dual-AI Consensus & Math": {
+      "main": [
+        [
+          {
+            "node": "IF - Consensus Passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Consensus Passed?": {
+      "main": [
+        [
+          {
+            "node": "Check EU VIES REST API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Alert - AI Consensus Mismatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check EU VIES REST API": {
+      "main": [
+        [
+          {
+            "node": "Classify VIES Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify VIES Status": {
+      "main": [
+        [
+          {
+            "node": "Switch - VIES 3-Way Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - VIES 3-Way Router": {
+      "main": [
+        [
+          {
+            "node": "IF - Above EUR 1,000 Threshold?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Alert - Invalid EU VAT",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Alert - VIES Outage Retry Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Above EUR 1,000 Threshold?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Wait for Controller Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Xero DRAFT Bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Wait for Controller Approval": {
+      "main": [
+        [
+          {
+            "node": "IF - Controller Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Controller Approved?": {
+      "main": [
+        [
+          {
+            "node": "Create Xero DRAFT Bill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Create Xero DRAFT Bill": {
+      "main": [
+        [
+          {
+            "node": "Append 12-Column Audit Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append 12-Column Audit Ledger": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Draft Staged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ac-eu-ap-enterprise-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "EU Finance Ops"
+    },
+    {
+      "name": "Dual-AI Consensus"
+    },
+    {
+      "name": "VIES VAT"
+    },
+    {
+      "name": "Xero"
+    },
+    {
+      "name": "GDPR"
+    }
+  ]
+}

@@ -8,7 +8,16 @@ Maintained by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)
 
 ---
 
-## Templates Included (8 Audited Workflows)
+## Templates Included (9 Audited Workflows)
+
+### 9. [FLAGSHIP] Enterprise EU AP Invoice Automation: Dual-AI Consensus, VIES VAT, Slack Approval & Xero Draft (22 Nodes)
+- **File:** `workflows/09-enterprise-eu-ap-dual-ai-vies-xero-pipeline.json`
+- **What it solves:** End-to-end production EU AP invoice pipeline combining SHA-256 idempotency, GDPR PII redaction, parallel Dual-Model AI extraction (OpenAI GPT-4o + Anthropic Claude), deterministic math/consensus verification, live European Commission VIES 3-way routing (`VALID` / `INVALID` / `VIES_OUTAGE`), risk-based Slack controller approval (> EUR 1,000), fail-closed Xero `DRAFT` bill creation, and a 12-column immutable Google Sheets audit ledger.
+- **Safety guarantees:**
+  - Zero duplicate posting (SHA-256 fingerprint checked before any LLM spend).
+  - Zero raw PII sent to external LLMs (IBANs, emails, and phones masked into session tokens).
+  - Zero single-LLM hallucinations (strict field-by-field OpenAI vs. Claude consensus + `subtotal + vat === total`).
+  - Zero unapproved high-value bills (Slack `sendAndWait` controller approval gate above EUR 1,000) and strictly Xero `DRAFT` bills only.
 
 ### 1. EU VIES VAT Validator & Xero Draft Invoice Guard
 - **File:** `workflows/01-vies-vat-validator-xero-draft.json`
