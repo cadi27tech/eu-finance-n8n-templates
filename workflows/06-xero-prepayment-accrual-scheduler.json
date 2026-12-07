@@ -1,0 +1,106 @@
+{
+  "name": "Deterministic Xero Prepayment & Accrual Journal Drafter",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Deterministic Xero Prepayment Journal Drafter\n\n### Who is this for?\nBookkeepers, tour operators, SaaS companies, and chartered accountants who spread annual/multi-month supplier invoices across monthly P&L periods without manual spreadsheet errors.\n\n### How it works\n1. **Receives** a prepaid bill schedule (`invoiceNumber`, `totalAmount`, `startDate`, `months`, `prepaymentAccountCode`, `expenseAccountCode`).\n2. **Computes exact cent-balanced monthly journals in deterministic JS** (never letting an LLM guess accounting math; any rounding penny is absorbed strictly into the final period so total Debits === total Credits === `totalAmount`).\n3. **Drafts balanced `DRAFT` Manual Journals in Xero** with deterministic `Idempotency-Key` headers for human bookkeeper sign-off.\n\n### Setup steps\n1. Attach your **Xero OAuth2 API** credential to **Create Xero DRAFT Manual Journal** and set `XERO_TENANT_ID`.\n2. Test with POST JSON:\n```json\n{\n  \"invoiceNumber\": \"INS-2026-88\",\n  \"description\": \"Annual Cyber Insurance\",\n  \"totalAmount\": 1200.00,\n  \"startDate\": \"2026-01-01\",\n  \"months\": 12,\n  \"prepaymentAccountCode\": \"620\",\n  \"expenseAccountCode\": \"433\"\n}\n```\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 640,
+        "width": 440,
+        "color": 7
+      },
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Ingest Prepayment Schedule\nReceives invoice total, start month, duration, and nominal account codes via POST `/xero-prepayments`.",
+        "height": 340,
+        "width": 260,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Ingest Schedule",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Cent-Exact Monthly Split (Zero Rounding Drift)\nComputes each month's Debit/Credit pair deterministically and places any residual cent on the final month so Debits strictly equal Credits.",
+        "height": 340,
+        "width": 280,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Deterministic Math",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Draft Manual Journals in Xero\nPosts each period as `Status: DRAFT` with an `Idempotency-Key` so retries never create duplicate journals.",
+        "height": 340,
+        "width": 300,
+        "color": 4
+      },
+      "id": "sticky-step-3",
+      "name": "Step 3 - Xero Draft Journals",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [540, 40]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "xero-prepayments",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-in",
+      "name": "Prepayment Schedule Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [40, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || $json;\nconst totalCents = Math.round(Number(b.totalAmount || 0) * 100);\nconst months = Math.max(1, Math.min(60, parseInt(b.months || 12, 10)));\nconst baseCents = Math.floor(totalCents / months);\nconst remainder = totalCents - baseCents * months;\nconst start = new Date(b.startDate || new Date().toISOString().slice(0, 10));\nconst inv = String(b.invoiceNumber || 'PREPAY');\nconst desc = String(b.description || 'Prepayment release');\nconst prepayAcct = String(b.prepaymentAccountCode || '620');\nconst expAcct = String(b.expenseAccountCode || '433');\n\nconst out = [];\nfor (let i = 0; i < months; i++) {\n  const d = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i + 1, 0));\n  const dateStr = d.toISOString().slice(0, 10);\n  const cents = i === months - 1 ? baseCents + remainder : baseCents;\n  const amt = Number((cents / 100).toFixed(2));\n  out.push({\n    json: {\n      idempotencyKey: `prepay_${inv}_${dateStr}`,\n      narration: `${desc} (${inv}) - Month ${i + 1}/${months}`,\n      date: dateStr,\n      amount: amt,\n      prepaymentAccountCode: prepayAcct,\n      expenseAccountCode: expAcct\n    }\n  });\n}\nreturn out;"
+      },
+      "id": "split-schedule",
+      "name": "Compute Cent-Exact Monthly Split",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 220]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "https://api.xero.com/api.xro/2.0/ManualJournals",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Idempotency-Key", "value": "={{ $json.idempotencyKey }}" },
+            { "name": "xero-tenant-id", "value": "={{ $env.XERO_TENANT_ID || 'REPLACE_XERO_TENANT_ID' }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"ManualJournals\": [{\n    \"Narration\": \"{{ $json.narration }}\",\n    \"Date\": \"{{ $json.date }}\",\n    \"Status\": \"DRAFT\",\n    \"JournalLines\": [\n      { \"LineAmount\": {{ $json.amount }}, \"AccountCode\": \"{{ $json.expenseAccountCode }}\", \"Description\": \"{{ $json.narration }}\" },\n      { \"LineAmount\": -{{ $json.amount }}, \"AccountCode\": \"{{ $json.prepaymentAccountCode }}\", \"Description\": \"{{ $json.narration }}\" }\n    ]\n  }]\n}"
+      },
+      "id": "xero-journal",
+      "name": "Create Xero DRAFT Manual Journal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 220]
+    }
+  ],
+  "connections": {
+    "Prepayment Schedule Webhook": { "main": [[{ "node": "Compute Cent-Exact Monthly Split", "type": "main", "index": 0 }]] },
+    "Compute Cent-Exact Monthly Split": { "main": [[{ "node": "Create Xero DRAFT Manual Journal", "type": "main", "index": 0 }]] }
+  }
+}

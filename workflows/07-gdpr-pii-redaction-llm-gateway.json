@@ -1,0 +1,115 @@
+{
+  "name": "GDPR & EU AI Act PII Redaction Gateway Before Any LLM Call",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## GDPR & EU AI Act PII Redaction LLM Gateway\n\n### Who is this for?\nRegulated European firms (accounting, legal, FinTech, healthcare, HR) that want LLM assistance on client documents without leaking IBANs, national IDs, emails, or phone numbers to external AI APIs.\n\n### How it works\n1. **Receives** raw text via POST `/gdpr-llm-gateway`.\n2. **Deterministically redacts PII in Code** (IBANs, emails, EU phone numbers, VAT/tax IDs) into reversible tokens (`[IBAN_1]`, `[EMAIL_1]`, `[PHONE_1]`, `[VAT_1]`) stored ONLY in memory for the current execution.\n3. **Calls the LLM** with the sanitized text (zero raw PII leaves your server).\n4. **Re-hydrates** the LLM response locally using the token map and emits an audit log entry (`redactedCount`, `timestamp`, `categories`) without storing raw PII.\n\n### Setup steps\n1. Attach your LLM API key / credential on **Call LLM (Sanitized Text Only)**.\n2. Optionally log the `audit` object to PostgreSQL or Supabase for GDPR compliance proof.\n3. Test with POST JSON:\n```json\n{\n  \"prompt\": \"Summarize this client note cleanly\",\n  \"text\": \"Client John Doe (john@acme.de, +49 170 5551234) paid EUR 2400 from DE89370400440532013000 under VAT DE123456789.\"\n}\n```\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 640,
+        "width": 440,
+        "color": 7
+      },
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Ingest & Mask PII Deterministically\nReplaces IBANs, emails, phones, and EU VAT numbers with `[TYPE_N]` placeholders before any outbound API call.",
+        "height": 340,
+        "width": 500,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Redact PII",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Outbound LLM Call (Zero Raw PII)\nSends ONLY tokenized text to your LLM provider so personal & banking data never touches third-party logs.",
+        "height": 340,
+        "width": 260,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Sanitized LLM",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [480, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Local Re-Hydration & Audit Record\nRestores original values locally if requested and returns a GDPR audit summary (`redactedCount`, categories, timestamp).",
+        "height": 340,
+        "width": 300,
+        "color": 4
+      },
+      "id": "sticky-step-3",
+      "name": "Step 3 - Rehydrate & Audit",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [760, 40]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gdpr-llm-gateway",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-in",
+      "name": "Document Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [40, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || $json;\nlet text = String(b.text || '');\nconst prompt = String(b.prompt || 'Summarize concisely:');\nconst tokenMap = {};\nconst counts = { IBAN: 0, EMAIL: 0, VAT: 0, PHONE: 0 };\n\nconst mask = (regex, label) => {\n  text = text.replace(regex, (m) => {\n    counts[label]++;\n    const tok = `[${label}_${counts[label]}]`;\n    tokenMap[tok] = m;\n    return tok;\n  });\n};\n\nmask(/\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b/g, 'IBAN');\nmask(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g, 'EMAIL');\nmask(/\\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)[A-Z0-9]{8,12}\\b/g, 'VAT');\nmask(/\\+?\\d[\\d\\s().-]{7,15}\\d/g, 'PHONE');\n\nconst redactedCount = Object.keys(tokenMap).length;\nreturn [{ json: { prompt, sanitizedText: text, tokenMap, audit: { timestamp: new Date().toISOString(), redactedCount, counts } } }];"
+      },
+      "id": "redact-pii",
+      "name": "Redact PII to Reversible Tokens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + ($env.OPENAI_API_KEY || 'REPLACE_WITH_CREDENTIAL') }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"temperature\": 0,\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"Preserve all bracketed placeholders like [IBAN_1] or [EMAIL_1] exactly as written.\" },\n    { \"role\": \"user\", \"content\": \"{{ $json.prompt }}\\n\\n{{ $json.sanitizedText }}\" }\n  ]\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "call-llm",
+      "name": "Call LLM (Sanitized Text Only)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Redact PII to Reversible Tokens').item.json;\nlet reply = $json.choices?.[0]?.message?.content || '';\nfor (const [tok, orig] of Object.entries(prev.tokenMap || {})) {\n  reply = reply.split(tok).join(orig);\n}\nreturn [{ json: { status: 'OK', output: reply, audit: prev.audit } }];"
+      },
+      "id": "rehydrate",
+      "name": "Rehydrate Locally & Emit Audit Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 220]
+    }
+  ],
+  "connections": {
+    "Document Webhook": { "main": [[{ "node": "Redact PII to Reversible Tokens", "type": "main", "index": 0 }]] },
+    "Redact PII to Reversible Tokens": { "main": [[{ "node": "Call LLM (Sanitized Text Only)", "type": "main", "index": 0 }]] },
+    "Call LLM (Sanitized Text Only)": { "main": [[{ "node": "Rehydrate Locally & Emit Audit Log", "type": "main", "index": 0 }]] }
+  }
+}

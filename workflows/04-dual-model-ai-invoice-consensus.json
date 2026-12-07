@@ -1,0 +1,212 @@
+{
+  "name": "Dual-Model EU AI Invoice Extractor with Deterministic Consensus Gate",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Dual-Model EU AI Invoice Consensus Extractor\n\n### Who is this for?\nChartered accountancy firms and AP finance teams that refuse to trust a single LLM extraction when bills move real money.\n\n### How it works\n1. **Receives** invoice text or OCR output via POST webhook (`/dual-model-invoice`).\n2. **Runs two independent models in parallel** (Model A: EU-hosted Gemini via Vertex AI; Model B: Claude) extracting the exact same strict JSON schema (`supplierName`, `vatNumber`, `invoiceNumber`, `currency`, `netAmount`, `vatAmount`, `grossAmount`, `iban`).\n3. **Compares both outputs deterministically in Code** (exact match on amounts within 0.01, exact VAT/IBAN/invoice number match, plus `net + vat === gross` arithmetic check).\n4. **Branches cleanly:**\n   - **100% Consensus (`agreed === true`):** Ready to create a Xero / Exact Online **DRAFT** bill.\n   - **Any Disagreement (`agreed === false`):** Flags exact field diffs and routes to `HUMAN_REVIEW` (zero silent errors).\n\n### Setup steps\n1. Configure your EU Vertex AI / Gemini credential on **Extract with Model A** and Anthropic/OpenAI credential on **Extract with Model B**.\n2. Connect **Consensus Passed** to your Xero/Exact draft bill node and **Disagreement -> Human Review** to Slack/Teams/Email.\n3. Test with POST JSON:\n```json\n{\n  \"documentId\": \"bill_2026_104\",\n  \"rawText\": \"Invoice INV-9021 from Acme GmbH VAT DE123456789 Net 1000.00 VAT 190.00 Total 1190.00 EUR IBAN DE89370400440532013000\"\n}\n```\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 680,
+        "width": 440,
+        "color": 7
+      },
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -60]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Receive Document Payload\nAccepts raw OCR text or PDF-extracted text via POST `/dual-model-invoice`.",
+        "height": 300,
+        "width": 260,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Ingest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 80]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Parallel Dual-Model Extraction\nBoth models extract the identical strict JSON schema independently so single-model hallucinations cannot pass silently.",
+        "height": 460,
+        "width": 320,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Parallel Models",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Deterministic Consensus & Math Check\nMerges both outputs, verifies field-by-field equality (invoiceNumber, vatNumber, iban, netAmount, vatAmount, grossAmount) AND checks `net + vat === gross` in deterministic code.",
+        "height": 340,
+        "width": 480,
+        "color": 5
+      },
+      "id": "sticky-step-3",
+      "name": "Step 3 - Consensus Check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [580, 60]
+    },
+    {
+      "parameters": {
+        "content": "### 4a. 100% Consensus -> Draft Ready\nBoth models agreed on every critical field and arithmetic balanced. Safe to draft in Xero / Exact Online.",
+        "height": 230,
+        "width": 320,
+        "color": 4
+      },
+      "id": "sticky-step-4a",
+      "name": "Step 4a - Consensus Passed",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1080, -30]
+    },
+    {
+      "parameters": {
+        "content": "### 4b. Mismatch -> Human Review Queue\nReturns the exact field-level diff between Model A and Model B for 10-second human resolution.",
+        "height": 230,
+        "width": 320,
+        "color": 3
+      },
+      "id": "sticky-step-4b",
+      "name": "Step 4b - Human Review",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1080, 230]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dual-model-invoice",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-in",
+      "name": "Incoming Invoice Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [40, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.VERTEX_EU_ENDPOINT || 'https://europe-west1-aiplatform.googleapis.com/v1/projects/YOUR_PROJECT/locations/europe-west1/publishers/google/models/gemini-2.5-flash:generateContent' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{ \"role\": \"user\", \"parts\": [{ \"text\": \"Extract strict JSON with keys supplierName, vatNumber, invoiceNumber, currency, netAmount, vatAmount, grossAmount, iban from: \" + ($json.body?.rawText || $json.rawText || '') }] }],\n  \"generationConfig\": { \"responseMimeType\": \"application/json\", \"temperature\": 0 }\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "model-a",
+      "name": "Extract with Model A (EU Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, 110],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY || 'REPLACE_WITH_CREDENTIAL' }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-3-5-sonnet-latest\",\n  \"max_tokens\": 512,\n  \"temperature\": 0,\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Return ONLY valid JSON with keys supplierName, vatNumber, invoiceNumber, currency, netAmount, vatAmount, grossAmount, iban for: \" + ($json.body?.rawText || $json.rawText || '') }]\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "model-b",
+      "name": "Extract with Model B (Claude)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, 320],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition"
+      },
+      "id": "merge-models",
+      "name": "Merge Model Outputs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [630, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const parseSafe = (val) => {\n  if (!val) return {};\n  if (typeof val === 'object') return val;\n  try { return JSON.parse(String(val).replace(/```json|```/g, '').trim()); } catch { return {}; }\n};\nconst aRaw = $input.first()?.json?.candidates?.[0]?.content?.parts?.[0]?.text || $input.first()?.json?.modelA;\nconst bRaw = $input.first()?.json?.content?.[0]?.text || $input.first()?.json?.modelB;\nconst a = parseSafe(aRaw);\nconst b = parseSafe(bRaw);\n\nconst norm = (s) => String(s || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();\nconst num = (n) => Math.round(Number(n || 0) * 100) / 100;\n\nconst diffs = [];\nfor (const f of ['vatNumber', 'invoiceNumber', 'iban', 'currency']) {\n  if (norm(a[f]) !== norm(b[f])) diffs.push({ field: f, modelA: a[f], modelB: b[f] });\n}\nfor (const f of ['netAmount', 'vatAmount', 'grossAmount']) {\n  if (Math.abs(num(a[f]) - num(b[f])) > 0.01) diffs.push({ field: f, modelA: num(a[f]), modelB: num(b[f]) });\n}\nconst mathOk = Math.abs((num(a.netAmount) + num(a.vatAmount)) - num(a.grossAmount)) <= 0.02 && num(a.grossAmount) > 0;\nif (!mathOk) diffs.push({ field: 'arithmetic_net_plus_vat_eq_gross', modelA: a, modelB: b });\n\nconst agreed = diffs.length === 0;\nreturn [{ json: { agreed, diffs, verifiedData: agreed ? a : null, modelA: a, modelB: b } }];"
+      },
+      "id": "compare-models",
+      "name": "Deterministic Consensus & Math Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "agreed-check",
+              "leftValue": "={{ $json.agreed }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "if-agreed",
+      "name": "100% Model Consensus?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [970, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 'READY_FOR_ERP_DRAFT', data: $json.verifiedData } }];"
+      },
+      "id": "consensus-ok",
+      "name": "Consensus Passed - ERP Draft Ready",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1180, 90]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 'HUMAN_REVIEW_REQUIRED', mismatchCount: ($json.diffs || []).length, diffs: $json.diffs } }];"
+      },
+      "id": "consensus-fail",
+      "name": "Disagreement -> Human Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1180, 340]
+    }
+  ],
+  "connections": {
+    "Incoming Invoice Webhook": {
+      "main": [[
+        { "node": "Extract with Model A (EU Gemini)", "type": "main", "index": 0 },
+        { "node": "Extract with Model B (Claude)", "type": "main", "index": 0 }
+      ]]
+    },
+    "Extract with Model A (EU Gemini)": { "main": [[{ "node": "Merge Model Outputs", "type": "main", "index": 0 }]] },
+    "Extract with Model B (Claude)": { "main": [[{ "node": "Merge Model Outputs", "type": "main", "index": 1 }]] },
+    "Merge Model Outputs": { "main": [[{ "node": "Deterministic Consensus & Math Check", "type": "main", "index": 0 }]] },
+    "Deterministic Consensus & Math Check": { "main": [[{ "node": "100% Model Consensus?", "type": "main", "index": 0 }]] },
+    "100% Model Consensus?": {
+      "main": [
+        [{ "node": "Consensus Passed - ERP Draft Ready", "type": "main", "index": 0 }],
+        [{ "node": "Disagreement -> Human Review", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "name": "Production n8n Error Classifier & Dead-Letter Incident Alerter",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Production Error Classifier & Dead-Letter Monitor\n\n### Who is this for?\nAny team running business-critical n8n workflows (invoicing, CRM sync, client onboarding) where silent workflow failures cost real revenue.\n\n### How it works\n1. **Listens** via n8n's native **Error Trigger** whenever any linked production workflow fails.\n2. **Classifies the root cause deterministically in Code:**\n   - `TRANSIENT_RETRYABLE`: HTTP 429 rate limits, 502/503/504 gateways, network timeouts -> safe to retry.\n   - `AUTH_EXPIRED`: HTTP 401/403 OAuth token expiry -> requires credential reconnect.\n   - `DATA_VALIDATION`: HTTP 400/422 or schema error -> requires payload inspection before replay.\n3. **Sends a structured Telegram/Slack incident card** with workflow name, failing node, severity, direct execution replay URL, and root-cause tag.\n\n### Setup steps\n1. Activate this workflow, then in every production workflow open **Settings -> Error Workflow** and select this workflow.\n2. Set `TELEGRAM_CHAT_ID` and attach your Telegram credential on **Send Incident Alert** (or swap for Slack/PagerDuty/Email).\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 600,
+        "width": 440,
+        "color": 7
+      },
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Capture Any Production Failure\nNative n8n Error Trigger receives workflow name, execution URL, failing node, and exact error stack.",
+        "height": 340,
+        "width": 260,
+        "color": 3
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Error Trigger",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Classify Failure Type & Severity\nTags errors as `TRANSIENT_RETRYABLE`, `AUTH_EXPIRED`, or `DATA_VALIDATION` so on-call ops knows the exact fix in 5 seconds.",
+        "height": 340,
+        "width": 280,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Classify Incident",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Dispatch Structured Ops Alert\nSends actionable incident message with direct n8n execution link for 1-click inspection and replay.",
+        "height": 340,
+        "width": 280,
+        "color": 4
+      },
+      "id": "sticky-step-3",
+      "name": "Step 3 - Alert Ops",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [540, 40]
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Global Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [40, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const wf = $json.workflow?.name || 'Unknown Workflow';\nconst execId = $json.execution?.id || 'n/a';\nconst execUrl = $json.execution?.url || '';\nconst node = $json.execution?.lastNodeExecuted || 'Unknown Node';\nconst msg = String($json.execution?.error?.message || $json.error?.message || 'Unknown error');\n\nlet category = 'DATA_VALIDATION';\nlet severity = 'MEDIUM';\nlet action = 'Inspect payload & fix mapping before replay';\n\nif (/429|502|503|504|ETIMEDOUT|ECONNRESET|timeout/i.test(msg)) {\n  category = 'TRANSIENT_RETRYABLE';\n  severity = 'LOW';\n  action = 'Safe to retry execution directly';\n} else if (/401|403|unauthorized|token|oauth|forbidden/i.test(msg)) {\n  category = 'AUTH_EXPIRED';\n  severity = 'HIGH';\n  action = 'Reconnect OAuth/API credential immediately';\n}\n\nconst alertText = `[n8n ${severity}] ${category}\\nWorkflow: ${wf}\\nNode: ${node}\\nExecution: ${execId}\\nError: ${msg.slice(0, 300)}\\nAction: ${action}\\nLink: ${execUrl}`;\nreturn [{ json: { wf, execId, execUrl, node, category, severity, action, alertText } }];"
+      },
+      "id": "classify-err",
+      "name": "Classify Error & Format Incident",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 220]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID || 'REPLACE_WITH_OPS_CHAT_ID' }}",
+        "text": "={{ $json.alertText }}"
+      },
+      "id": "send-alert",
+      "name": "Send Ops Incident Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [620, 220]
+    }
+  ],
+  "connections": {
+    "Global Error Trigger": { "main": [[{ "node": "Classify Error & Format Incident", "type": "main", "index": 0 }]] },
+    "Classify Error & Format Incident": { "main": [[{ "node": "Send Ops Incident Alert", "type": "main", "index": 0 }]] }
+  }
+}

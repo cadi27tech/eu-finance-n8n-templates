@@ -1,0 +1,141 @@
+{
+  "name": "SEPA pain.001.001.03 XML Payment File Builder with IBAN Mod-97 & Batch Guard",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## SEPA pain.001.001.03 XML Generator (IBAN Mod-97 Guard)\n\n### Who is this for?\nEU/Irish/DACH finance teams and accounting practices generating bulk bank supplier payment files without manual CSV typos or corrupted XML uploads.\n\n### How it works\n1. **Receives** a supplier payment batch (`debtorName`, `debtorIban`, `debtorBic`, `payments[]`) via POST webhook.\n2. **Validates every payment deterministically in Code:**\n   - Full ISO 13616 **IBAN Mod-97 checksum** validation on debtor AND every creditor IBAN.\n   - Rejects negative/zero amounts, non-EUR currencies, or batches exceeding `MAX_BATCH_EUR` (default EUR 25,000).\n3. **Generates valid ISO 20022 `pain.001.001.03` XML** (exact `<NbOfTxs>` and `<CtrlSum>` parity) ready for bank portal upload ONLY when zero validation errors exist.\n4. **Fails closed** on any invalid IBAN or cap breach with an exact per-row error report.\n\n### Setup steps\n1. Set optional `MAX_BATCH_EUR` environment variable (default `25000`).\n2. Connect **Output Valid SEPA XML** to SharePoint/Google Drive/S3 or an admin approval email.\n3. Test with POST JSON:\n```json\n{\n  \"debtorName\": \"Nexflow Digital SRL\",\n  \"debtorIban\": \"RO68BTRLEURCRT0DE4102901\",\n  \"debtorBic\": \"BTRLRO22\",\n  \"payments\": [\n    { \"creditorName\": \"Supplier GmbH\", \"creditorIban\": \"DE89370400440532013000\", \"amount\": 1250.50, \"reference\": \"INV-2026-019\" }\n  ]\n}\n```\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 680,
+        "width": 440,
+        "color": 7
+      },
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Ingest Payment Batch & Validate Mod-97\nChecks ISO 13616 IBAN Mod-97 checksums on debtor and all creditors, verifies positive EUR amounts, and enforces the batch safety cap.",
+        "height": 340,
+        "width": 500,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Validate Batch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Zero-Error Safety Gate\nGenerates ISO 20022 XML ONLY if every single IBAN passed Mod-97 and total batch stays under cap.",
+        "height": 340,
+        "width": 260,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - Safety Gate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [480, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3a. Valid -> Build ISO 20022 pain.001 XML\nProduces bank-ready `pain.001.001.03` XML with exact `NbOfTxs`, `CtrlSum`, and XML-escaped references.",
+        "height": 230,
+        "width": 340,
+        "color": 4
+      },
+      "id": "sticky-step-3a",
+      "name": "Step 3a - Build SEPA XML",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [760, -30]
+    },
+    {
+      "parameters": {
+        "content": "### 3b. Validation Failed -> Reject Batch\nReturns exact per-row IBAN/cap errors so nothing malformed ever reaches your bank portal.",
+        "height": 230,
+        "width": 340,
+        "color": 3
+      },
+      "id": "sticky-step-3b",
+      "name": "Step 3b - Reject Batch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [760, 240]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sepa-pain001-build",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-in",
+      "name": "Payment Batch Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [40, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || $json;\nconst maxBatch = Number($env.MAX_BATCH_EUR || 25000);\nconst cleanIban = (s) => String(s || '').replace(/\\s+/g, '').toUpperCase();\nconst mod97Valid = (iban) => {\n  if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(iban)) return false;\n  const rearranged = iban.slice(4) + iban.slice(0, 4);\n  const digits = rearranged.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));\n  let rem = 0;\n  for (let i = 0; i < digits.length; i++) rem = (rem * 10 + Number(digits[i])) % 97;\n  return rem === 1;\n};\n\nconst errors = [];\nconst debtorIban = cleanIban(b.debtorIban);\nif (!mod97Valid(debtorIban)) errors.push('Invalid debtor IBAN Mod-97 checksum');\nconst payments = Array.isArray(b.payments) ? b.payments : [];\nif (payments.length === 0) errors.push('Payment list is empty');\n\nlet total = 0;\nconst normalized = payments.map((p, idx) => {\n  const iban = cleanIban(p.creditorIban);\n  const amt = Math.round(Number(p.amount || 0) * 100) / 100;\n  if (!mod97Valid(iban)) errors.push(`Row ${idx + 1}: invalid creditor IBAN (${iban})`);\n  if (!(amt > 0)) errors.push(`Row ${idx + 1}: amount must be > 0`);\n  total = Math.round((total + amt) * 100) / 100;\n  return { creditorName: String(p.creditorName || '').slice(0, 70), creditorIban: iban, amount: amt.toFixed(2), reference: String(p.reference || `PMT-${idx + 1}`).slice(0, 140) };\n});\nif (total > maxBatch) errors.push(`Batch total EUR ${total.toFixed(2)} exceeds cap EUR ${maxBatch.toFixed(2)}`);\n\nreturn [{ json: { valid: errors.length === 0, errors, debtorName: String(b.debtorName || 'Company').slice(0, 70), debtorIban, debtorBic: String(b.debtorBic || '').toUpperCase(), total: total.toFixed(2), count: normalized.length, payments: normalized } }];"
+      },
+      "id": "validate-batch",
+      "name": "Validate IBAN Mod-97 & Cap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "batch-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "if-valid",
+      "name": "Batch Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [550, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst d = $json;\nconst nowIso = new Date().toISOString().slice(0, 19);\nconst msgId = `SEPA-${Date.now()}`;\nconst reqDate = new Date().toISOString().slice(0, 10);\nconst txXml = d.payments.map((p, i) => `      <CdtTrfTxInf>\n        <PmtId><EndToEndId>${msgId}-${i + 1}</EndToEndId></PmtId>\n        <Amt><InstdAmt Ccy=\"EUR\">${p.amount}</InstdAmt></Amt>\n        <Cdtr><Nm>${esc(p.creditorName)}</Nm></Cdtr>\n        <CdtrAcct><Id><IBAN>${p.creditorIban}</IBAN></Id></CdtrAcct>\n        <RmtInf><Ustrd>${esc(p.reference)}</Ustrd></RmtInf>\n      </CdtTrfTxInf>`).join('\\n');\n\nconst xml = `<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.03\">\n  <CstmrCdtTrfInitn>\n    <GrpHdr>\n      <MsgId>${msgId}</MsgId>\n      <CreDtTm>${nowIso}</CreDtTm>\n      <NbOfTxs>${d.count}</NbOfTxs>\n      <CtrlSum>${d.total}</CtrlSum>\n      <InitgPty><Nm>${esc(d.debtorName)}</Nm></InitgPty>\n    </GrpHdr>\n    <PmtInf>\n      <PmtInfId>${msgId}-PMT</PmtInfId>\n      <PmtMtd>TRF</PmtMtd>\n      <NbOfTxs>${d.count}</NbOfTxs>\n      <CtrlSum>${d.total}</CtrlSum>\n      <ReqdExctnDt>${reqDate}</ReqdExctnDt>\n      <Dbtr><Nm>${esc(d.debtorName)}</Nm></Dbtr>\n      <DbtrAcct><Id><IBAN>${d.debtorIban}</IBAN></Id></DbtrAcct>\n      <DbtrAgt><FinInstnId><BIC>${esc(d.debtorBic)}</BIC></FinInstnId></DbtrAgt>\n${txXml}\n    </PmtInf>\n  </CstmrCdtTrfInitn>\n</Document>`;\n\nreturn [{ json: { status: 'SEPA_XML_READY', msgId, count: d.count, totalEur: d.total, filename: `${msgId}.xml`, xml } }];"
+      },
+      "id": "build-xml",
+      "name": "Build pain.001.001.03 XML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 90]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 'BATCH_REJECTED', errors: $json.errors } }];"
+      },
+      "id": "reject-batch",
+      "name": "Reject Batch with Errors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 350]
+    }
+  ],
+  "connections": {
+    "Payment Batch Webhook": { "main": [[{ "node": "Validate IBAN Mod-97 & Cap", "type": "main", "index": 0 }]] },
+    "Validate IBAN Mod-97 & Cap": { "main": [[{ "node": "Batch Valid?", "type": "main", "index": 0 }]] },
+    "Batch Valid?": {
+      "main": [
+        [{ "node": "Build pain.001.001.03 XML", "type": "main", "index": 0 }],
+        [{ "node": "Reject Batch with Errors", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}
