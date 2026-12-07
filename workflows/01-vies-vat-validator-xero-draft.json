@@ -1,17 +1,70 @@
 {
-  "name": "EU VIES VAT Validator + Xero Draft Bill (Human-in-the-Loop)",
+  "name": "Validate EU VAT numbers with VIES and create draft bills in Xero",
   "nodes": [
     {
       "parameters": {
-        "content": "## Built by Adrian Capraru (adriancapraru.com)\nProduction EU finance-ops pattern: validates supplier EU VAT numbers against the official European Commission VIES API before creating a DRAFT bill in Xero for human approval.\n\nNeed production hardening, EU-hosted AI bills extraction (99.8% accuracy at <$0.01/doc), or custom Xero/Exact/HubSpot builds?\nDirect-to-builder: EUR 45/hr (EUR 360/day, EU VAT).\nFree 30-Min Technical Pre-Audit: https://cal.com/adriancapraru/pre-audit\nPortfolio: https://adriancapraru.com/work",
-        "height": 260,
-        "width": 420
+        "content": "## EU VIES VAT Validator + Xero Draft Bill\n\n### Who is this for?\nEU/UK finance teams, bookkeepers, and chartered accountancy practices that receive supplier invoices via webhook (OCR, email parser, or ERP) and want automated VAT compliance before any bill enters Xero.\n\n### How it works\n1. **Receives** a supplier bill payload via POST webhook and normalizes the EU VAT string (splits 2-letter country prefix + number) while building a deterministic `idempotencyKey`.\n2. **Validates** the VAT number in real time against the official European Commission VIES REST API (`continueOnFail: true` so VIES outages never fail open).\n3. **Routes** the result through a strict boolean gate:\n   - **Valid (`true`):** Creates an idempotent `ACCPAY` **DRAFT** bill in Xero (never auto-posted without human sign-off).\n   - **Invalid or VIES down (`false`):** Flags the bill as `REVIEW_REQUIRED` with full supplier context for manual review.\n\n### Setup steps\n1. Open **Create Xero DRAFT Bill (Idempotent)** and attach your **Xero OAuth2 API** credential.\n2. Set the `XERO_TENANT_ID` environment variable (or replace `REPLACE_XERO_TENANT_ID` in the `xero-tenant-id` header).\n3. Send a test POST request to the webhook URL with:\n```json\n{\n  \"supplierName\": \"Acme GmbH\",\n  \"vatNumber\": \"DE123456789\",\n  \"invoiceNumber\": \"INV-2026-001\",\n  \"netAmount\": 1200,\n  \"currency\": \"EUR\",\n  \"accountCode\": \"400\",\n  \"description\": \"Consulting Services\"\n}\n```\n4. Optionally attach a Slack, Email, or Jira node after **Flag for Finance Review** to notify your AP team.\n\n---\nBuilt by **Adrian Capraru** | https://adriancapraru.com/",
+        "height": 680,
+        "width": 440,
+        "color": 7
       },
-      "id": "sticky-author",
-      "name": "Author & Pre-Audit",
+      "id": "sticky-overview",
+      "name": "Overview & Setup Guide",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-20, -140]
+      "position": [-520, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Receive & Normalize Bill\nReceives bill JSON via `POST /vies-xero-draft`, strips spaces/symbols from `vatNumber`, splits the 2-letter EU country code, and builds an `idempotencyKey` (`supplier_invoiceNumber`) to prevent duplicate Xero bills on webhook retries.",
+        "height": 340,
+        "width": 500,
+        "color": 5
+      },
+      "id": "sticky-step-1",
+      "name": "Step 1 - Ingest & Normalize",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Official EU VIES Check & Gate\nQueries the European Commission VIES REST API with a 15s timeout and `continueOnFail: true`. Only explicit `valid === true` responses pass to Xero; invalid numbers or VIES service outages fail closed to Finance Review.",
+        "height": 340,
+        "width": 480,
+        "color": 6
+      },
+      "id": "sticky-step-2",
+      "name": "Step 2 - VIES Verification",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [480, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 3a. Valid VAT -> Xero DRAFT Bill\nCreates an `ACCPAY` bill in `DRAFT` status using the `Idempotency-Key` header so retries never duplicate bills. A human approves final posting in Xero.",
+        "height": 260,
+        "width": 360,
+        "color": 4
+      },
+      "id": "sticky-step-3a",
+      "name": "Step 3a - Xero Draft",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [980, -40]
+    },
+    {
+      "parameters": {
+        "content": "### 3b. Invalid / Outage -> Review Queue\nReturns a structured `REVIEW_REQUIRED` payload with supplier, VAT, and invoice number. Connect Slack, Teams, or Email here to alert your AP team.",
+        "height": 260,
+        "width": 360,
+        "color": 3
+      },
+      "id": "sticky-step-3b",
+      "name": "Step 3b - Finance Review",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [980, 250]
     },
     {
       "parameters": {
@@ -23,7 +76,7 @@
       "name": "Incoming Bill Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 200]
+      "position": [40, 220]
     },
     {
       "parameters": {
@@ -33,7 +86,7 @@
       "name": "Normalize EU VAT & Key",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [240, 200]
+      "position": [280, 220]
     },
     {
       "parameters": {
@@ -50,7 +103,7 @@
       "name": "Check Official EU VIES API",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 200],
+      "position": [560, 220],
       "continueOnFail": true
     },
     {
@@ -73,7 +126,7 @@
       "name": "VAT Valid in VIES?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [720, 200]
+      "position": [780, 220]
     },
     {
       "parameters": {
@@ -96,7 +149,7 @@
       "name": "Create Xero DRAFT Bill (Idempotent)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [980, 120]
+      "position": [1100, 100]
     },
     {
       "parameters": {
@@ -106,7 +159,7 @@
       "name": "Flag for Finance Review",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [980, 300]
+      "position": [1100, 390]
     }
   ],
   "connections": {
