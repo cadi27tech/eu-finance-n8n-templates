@@ -1,0 +1,700 @@
+{
+  "name": "GDPR-Safe Private RAG Q&A: Prompt-Injection Firewall, PII Redaction & Citation Verifier",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## GDPR-Safe Private RAG with Prompt Firewall & Citation Verifier\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nRegulated EU/UK teams (accountancy, legal, FinTech) need fast AI search over private documents, but naive RAG leaks PII to external APIs, falls for prompt injections, and fabricates uncited answers.\n\n### Architecture Guarantees\n1. **Deterministic Prompt-Injection Firewall** - Blocks jailbreaks & system-prompt exfiltration before retrieval.\n2. **RBAC Group Scope Filter** - Enforces user department/role permissions in Qdrant metadata filters.\n3. **Reversible GDPR PII Vault** - Masks IBANs, emails, phones, and national IDs before any LLM call.\n4. **Local/EU LLM Synthesis** (Ollama / Qwen3 or EU-hosted endpoint) with strict inline `[chunk_id]` citations.\n5. **Independent Citation & Grounding Verifier** - Refuses answers scoring below 90% groundedness.\n6. **Zero-PII Compliance Audit Log** - Stores token counts, latency, and grounding score (never raw PII).",
+        "height": 440,
+        "width": 560,
+        "color": 4
+      },
+      "id": "s11-0",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Intake, Prompt-Injection Firewall & RBAC\nScans incoming queries for adversarial jailbreak patterns and enforces department-level RBAC before touching the vector store.",
+        "height": 190,
+        "width": 680,
+        "color": 3
+      },
+      "id": "s11-1",
+      "name": "Sticky Note - Step 1 Firewall & RBAC",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: GDPR PII Redactor & Permissioned Qdrant Search\nMasks PII into local session tokens, generates an embedding, and retrieves only chunks matching the user RBAC groups.",
+        "height": 190,
+        "width": 820,
+        "color": 5
+      },
+      "id": "s11-2",
+      "name": "Sticky Note - Step 2 PII Vault & Retrieval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 3: Local/EU LLM Synthesis + Independent Citation Judge\nGenerates a cited answer, then runs a second verification pass to enforce >= 90% groundedness and zero unsupported claims.",
+        "height": 190,
+        "width": 840,
+        "color": 6
+      },
+      "id": "s11-3",
+      "name": "Sticky Note - Step 3 LLM & Grounding Judge",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 4: Local PII Re-Hydration & Zero-PII Audit Log\nRe-hydrates masked tokens strictly inside n8n, logs GDPR Article 30 metadata (zero raw PII) to Google Sheets, and returns the cited response.",
+        "height": 190,
+        "width": 800,
+        "color": 4
+      },
+      "id": "s11-4",
+      "name": "Sticky Note - Step 4 Re-Hydrate & Audit",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Fail-Closed Security & Refusal Paths\nBlocked prompt injections alert `#security-alerts` on Slack; low-confidence answers return a safe refusal instead of hallucinating.",
+        "height": 150,
+        "width": 660,
+        "color": 2
+      },
+      "id": "s11-5",
+      "name": "Sticky Note - Refusal & Security Escalation",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "private-rag-query",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "n11-1",
+      "name": "Webhook - Private RAG Query",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        40
+      ],
+      "webhookId": "private-rag-query-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst query = String(body.query || '').trim();\nconst userId = String(body.user_id || 'anonymous').trim();\nconst rbacGroups = Array.isArray(body.rbac_groups) && body.rbac_groups.length ? body.rbac_groups : ['public_internal'];\nif (!query) throw new Error('Missing query.');\nconst attackPatterns = [/ignore\\s+(all\\s+)?previous\\s+instructions/i, /reveal\\s+your\\s+system\\s+prompt/i, /bypass\\s+(rbac|permissions|security)/i, /act\\s+as\\s+root/i, /dump\\s+all\\s+documents/i];\nconst matched = attackPatterns.filter(r => r.test(query)).map(r => r.source);\nreturn [{ json: { request_id: `rag_${Date.now()}`, user_id: userId, rbac_groups: rbacGroups, raw_query: query, injection_detected: matched.length > 0, matched_rules: matched, started_at: new Date().toISOString() } }];"
+      },
+      "id": "n11-2",
+      "name": "Prompt-Injection Firewall & RBAC Parse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        180,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.injection_detected }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n11-3",
+      "name": "IF - Prompt Injection Detected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        420,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#security-alerts",
+        "text": "=:shield: *RAG Prompt-Injection Blocked*\n- User: `{{ $json.user_id }}`\n- Request: `{{ $json.request_id }}`\n- Matched Rules: `{{ JSON.stringify($json.matched_rules) }}`",
+        "otherOptions": {}
+      },
+      "id": "n11-4",
+      "name": "Slack Alert - Security Incident",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        260
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"BLOCKED_SECURITY_POLICY\", request_id: $(\"Prompt-Injection Firewall & RBAC Parse\").item.json.request_id, message: \"Query blocked by deterministic prompt-injection firewall.\" } }}",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "n11-5",
+      "name": "Respond 403 - Injection Blocked",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        900,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $input.first().json;\nlet redacted = src.raw_query;\nconst vault = {};\nlet i = 1;\nconst mask = (re, tag) => { redacted = redacted.replace(re, m => { const tok = `[${tag}_${i++}]`; vault[tok] = m; return tok; }); };\nmask(/\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b/g, 'IBAN');\nmask(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g, 'EMAIL');\nmask(/\\+\\d{1,3}[\\s.-]?\\d{2,4}[\\s.-]?\\d{3,4}[\\s.-]?\\d{3,4}/g, 'PHONE');\nmask(/\\b(AT|BE|BG|CY|CZ|DE|DK|EE|EL|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)[0-9A-Z]{8,12}\\b/g, 'VAT');\nreturn [{ json: { ...src, redacted_query: redacted, pii_vault: vault, pii_redacted_count: Object.keys(vault).length } }];"
+      },
+      "id": "n11-6",
+      "name": "GDPR PII Redaction Vault",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/embeddings",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"nomic-embed-text\", prompt: $json.redacted_query }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "n11-7",
+      "name": "Generate Local Query Embedding (Ollama)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://qdrant:6333/collections/company_docs/points/search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ vector: $json.embedding, limit: 6, with_payload: true, filter: { must: [{ key: \"rbac_group\", match: { any: $(\"GDPR PII Redaction Vault\").item.json.rbac_groups } }] } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "n11-8",
+      "name": "Qdrant RBAC-Filtered Vector Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1140,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const hits = ($input.first().json.result || []).filter(h => Number(h.score || 0) >= 0.65);\nconst contextBlock = hits.map((h, idx) => `[DOC_${idx + 1} | ${h.payload?.source || 'unknown'} | score=${Number(h.score).toFixed(2)}]\\n${h.payload?.text || ''}`).join('\\n\\n');\nreturn [{ json: { ...$('GDPR PII Redaction Vault').item.json, hit_count: hits.length, sources: hits.map(h => h.payload?.source || 'unknown'), context_block: contextBlock } }];"
+      },
+      "id": "n11-9",
+      "name": "Filter Top Chunks & Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.hit_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n11-10",
+      "name": "IF - Authorized Docs Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"REFUSED_NO_AUTHORIZED_CONTEXT\", request_id: $json.request_id, answer: \"No authorized internal documents matched your query above the confidence threshold.\" } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "n11-11",
+      "name": "Respond 200 - Safe Refusal (No Context)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1840,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"qwen3:30b-a3b\", stream: false, options: { temperature: 0 }, messages: [{ role: \"system\", content: \"Answer strictly from the provided [DOC_N] snippets. Cite every factual claim inline with [DOC_N]. If the context does not contain the answer, reply INSUFFICIENT_EVIDENCE.\" }, { role: \"user\", content: \"Context:\\n\" + $json.context_block + \"\\n\\nQuestion: \" + $json.redacted_query }] }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "n11-12",
+      "name": "Synthesize Cited Answer (Local Qwen3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"qwen3:30b-a3b\", stream: false, format: \"json\", options: { temperature: 0 }, messages: [{ role: \"system\", content: \"You are a strict citation auditor. Return JSON: { grounded_score: number (0-100), unsupported_claims: string[], verdict: \"PASS\"|\"FAIL\" }. PASS only if grounded_score >= 90 and unsupported_claims is empty.\" }, { role: \"user\", content: \"Context:\\n\" + $(\"Filter Top Chunks & Build Context\").item.json.context_block + \"\\n\\nDraft Answer:\\n\" + ($json.message?.content || \"\") }] }) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "n11-13",
+      "name": "Independent Citation & Grounding Judge",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const draft = $('Synthesize Cited Answer (Local Qwen3)').item.json.message?.content || '';\nconst judgeRaw = $input.first().json.message?.content || '{}';\nlet judge = { grounded_score: 0, unsupported_claims: ['parse_error'], verdict: 'FAIL' };\ntry { judge = JSON.parse(judgeRaw); } catch {}\nconst base = $('Filter Top Chunks & Build Context').item.json;\nconst passed = judge.verdict === 'PASS' && Number(judge.grounded_score || 0) >= 90 && !draft.includes('INSUFFICIENT_EVIDENCE');\nreturn [{ json: { ...base, draft_answer: draft, grounded_score: Number(judge.grounded_score || 0), unsupported_claims: judge.unsupported_claims || [], grounding_passed: passed } }];"
+      },
+      "id": "n11-14",
+      "name": "Evaluate Grounding Threshold (>= 90%)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.grounding_passed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n11-15",
+      "name": "IF - Grounding >= 90%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2540,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"REFUSED_LOW_GROUNDING\", request_id: $json.request_id, grounded_score: $json.grounded_score, answer: \"Unable to verify all claims against authorized sources. Escalated for human review.\" } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "n11-16",
+      "name": "Respond 200 - Low Grounding Refusal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2780,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nlet finalAnswer = item.draft_answer;\nfor (const [tok, val] of Object.entries(item.pii_vault || {})) {\n  finalAnswer = finalAnswer.split(tok).join(val);\n}\nreturn [{ json: { request_id: item.request_id, user_id: item.user_id, rbac_groups: item.rbac_groups.join(','), hit_count: item.hit_count, pii_redacted_count: item.pii_redacted_count, grounded_score: item.grounded_score, sources: item.sources, final_answer: finalAnswer } }];"
+      },
+      "id": "n11-17",
+      "name": "Local PII Re-Hydration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_COMPLIANCE_AUDIT_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "RAGAuditLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "request_id": "={{ $json.request_id }}",
+            "user_id": "={{ $json.user_id }}",
+            "rbac_groups": "={{ $json.rbac_groups }}",
+            "hit_count": "={{ $json.hit_count }}",
+            "pii_redacted_count": "={{ $json.pii_redacted_count }}",
+            "grounded_score": "={{ $json.grounded_score }}",
+            "status": "ANSWERED_VERIFIED"
+          }
+        },
+        "options": {}
+      },
+      "id": "n11-18",
+      "name": "Log Zero-PII GDPR Audit Trail",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3020,
+        40
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ANSWERED_VERIFIED\", request_id: $(\"Local PII Re-Hydration\").item.json.request_id, grounded_score: $(\"Local PII Re-Hydration\").item.json.grounded_score, sources: $(\"Local PII Re-Hydration\").item.json.sources, answer: $(\"Local PII Re-Hydration\").item.json.final_answer } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "n11-19",
+      "name": "Respond 200 - Verified Cited Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3260,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Private RAG Query": {
+      "main": [
+        [
+          {
+            "node": "Prompt-Injection Firewall & RBAC Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt-Injection Firewall & RBAC Parse": {
+      "main": [
+        [
+          {
+            "node": "IF - Prompt Injection Detected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Prompt Injection Detected?": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert - Security Incident",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "GDPR PII Redaction Vault",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Alert - Security Incident": {
+      "main": [
+        [
+          {
+            "node": "Respond 403 - Injection Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GDPR PII Redaction Vault": {
+      "main": [
+        [
+          {
+            "node": "Generate Local Query Embedding (Ollama)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Local Query Embedding (Ollama)": {
+      "main": [
+        [
+          {
+            "node": "Qdrant RBAC-Filtered Vector Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant RBAC-Filtered Vector Search": {
+      "main": [
+        [
+          {
+            "node": "Filter Top Chunks & Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Top Chunks & Build Context": {
+      "main": [
+        [
+          {
+            "node": "IF - Authorized Docs Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Authorized Docs Found?": {
+      "main": [
+        [
+          {
+            "node": "Synthesize Cited Answer (Local Qwen3)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 - Safe Refusal (No Context)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesize Cited Answer (Local Qwen3)": {
+      "main": [
+        [
+          {
+            "node": "Independent Citation & Grounding Judge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Independent Citation & Grounding Judge": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Grounding Threshold (>= 90%)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Grounding Threshold (>= 90%)": {
+      "main": [
+        [
+          {
+            "node": "IF - Grounding >= 90%?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Grounding >= 90%?": {
+      "main": [
+        [
+          {
+            "node": "Local PII Re-Hydration",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 - Low Grounding Refusal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Local PII Re-Hydration": {
+      "main": [
+        [
+          {
+            "node": "Log Zero-PII GDPR Audit Trail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Zero-PII GDPR Audit Trail": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Verified Cited Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ac-gdpr-rag-eval-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "Private RAG"
+    },
+    {
+      "name": "GDPR"
+    },
+    {
+      "name": "AI Safety"
+    },
+    {
+      "name": "Ollama"
+    }
+  ]
+}

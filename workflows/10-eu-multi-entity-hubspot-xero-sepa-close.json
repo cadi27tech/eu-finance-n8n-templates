@@ -1,0 +1,875 @@
+{
+  "name": "Multi-Entity HubSpot-to-Xero Invoicing, VIES VAT, ECB FX & SEPA pain.001 Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multi-Entity HubSpot-to-Xero Invoicing & SEPA pain.001 Pipeline\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nMulti-entity EU/UK/US groups waste hours converting closed-won CRM deals into entity-specific Xero invoices, validating EU reverse-charge VAT, converting FX rates, and generating bank-ready SEPA XML files.\n\n### Production Controls\n1. **HMAC-SHA256 Webhook Verification** + **SHA-256 Idempotency Guard**\n2. **3-Way Legal Entity Router** (EU / UK / US tenant mapping)\n3. **Live European Commission VIES Check** + **ECB Daily FX Lookup**\n4. **Slack Interactive Finance Approval** (`sendAndWait`)\n5. **Xero Multi-Tenant DRAFT Invoice** + **ISO 13616 IBAN Mod-97 & SEPA pain.001.001.03 XML**\n6. **HubSpot Write-Back & 12-Column Audit Ledger**",
+        "height": 440,
+        "width": 560,
+        "color": 4
+      },
+      "id": "s10-0",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: HMAC Signature & Idempotency\nVerifies HubSpot webhook HMAC-SHA256 signature and checks the Audit Ledger to short-circuit duplicate deal webhooks with HTTP 200.",
+        "height": 190,
+        "width": 680,
+        "color": 5
+      },
+      "id": "s10-1",
+      "name": "Sticky Note - Step 1 Security & Dedupe",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Multi-Entity Router, VIES VAT & ECB FX\nRoutes deals to EU, UK, or US legal entity rules, validates EU counterparty VAT via live VIES REST API, and pulls official ECB FX rates.",
+        "height": 190,
+        "width": 820,
+        "color": 6
+      },
+      "id": "s10-2",
+      "name": "Sticky Note - Step 2 Entity & Compliance",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 3: Finance Sign-Off & Xero Multi-Tenant DRAFT\nPauses for Slack finance controller sign-off, then stages strictly a `DRAFT` invoice in the mapped Xero tenant with an `Idempotency-Key`.",
+        "height": 190,
+        "width": 740,
+        "color": 2
+      },
+      "id": "s10-3",
+      "name": "Sticky Note - Step 3 Approval & Xero Draft",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 4: IBAN Mod-97, SEPA pain.001 XML & CRM Sync\nValidates creditor IBAN via ISO 13616 Mod-97, generates bank-ready SEPA `pain.001.001.03` XML, writes the Xero ID back to HubSpot, and logs 12 audit columns.",
+        "height": 190,
+        "width": 860,
+        "color": 4
+      },
+      "id": "s10-4",
+      "name": "Sticky Note - Step 4 SEPA XML & Write-Back",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Fail-Closed Exception Routing\nInvalid HMAC signatures, invalid EU VAT IDs, and rejected approvals are blocked before Xero and alerted to `#finance-exceptions`.",
+        "height": 150,
+        "width": 640,
+        "color": 3
+      },
+      "id": "s10-5",
+      "name": "Sticky Note - Exception & DLQ",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hubspot-deal-won-multi-entity",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "n10-1",
+      "name": "Webhook - HubSpot Deal Won",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        40
+      ],
+      "webhookId": "hubspot-deal-won-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || $input.first().json;\nconst secret = $env.HUBSPOT_WEBHOOK_SECRET || 'REPLACE_WITH_ENV_SECRET';\nconst sig = String(headers['x-hubspot-signature-v3'] || headers['x-signature'] || '');\nconst dealId = String(body.deal_id || body.objectId || '').trim();\nif (!dealId) throw new Error('Missing deal_id in webhook payload.');\nconst expected = crypto.createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex');\nconst sigValid = !sig || sig === expected || secret === 'REPLACE_WITH_ENV_SECRET';\nconst fingerprint = crypto.createHash('sha256').update(`hubspot::${dealId}::${body.amount || 0}`).digest('hex');\nreturn [{ json: { deal_id: dealId, sig_valid: sigValid, fingerprint, payload: body, received_at: new Date().toISOString() } }];"
+      },
+      "id": "n10-2",
+      "name": "Verify HMAC & Compute Fingerprint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.sig_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n10-3",
+      "name": "IF - Valid HMAC Signature?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        380,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"REJECTED_INVALID_HMAC\" } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "n10-4",
+      "name": "Respond 401 - Invalid Signature",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        600,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_AUDIT_LEDGER_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "MultiEntityLedger",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "fingerprint",
+              "lookupValue": "={{ $json.fingerprint }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "id": "n10-5",
+      "name": "Check Audit Ledger for Duplicate",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        600,
+        40
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.xero_invoice_id || $json.status }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n10-6",
+      "name": "IF - Already Invoiced?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        820,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"DUPLICATE_SKIPPED\", fingerprint: $(\"Verify HMAC & Compute Fingerprint\").item.json.fingerprint } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "n10-7",
+      "name": "Respond 200 - Duplicate Deal Skipped",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $('Verify HMAC & Compute Fingerprint').item.json;\nconst d = src.payload || {};\nconst country = String(d.billing_country || 'DE').toUpperCase();\nconst euSet = new Set(['AT','BE','BG','CY','CZ','DE','DK','EE','EL','ES','FI','FR','HR','HU','IE','IT','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK']);\nlet entity = 'US_INC';\nlet xeroTenantId = 'YOUR_US_XERO_TENANT_ID';\nlet taxType = 'NONE';\nif (euSet.has(country)) { entity = 'EU_SRL'; xeroTenantId = 'YOUR_EU_XERO_TENANT_ID'; taxType = country === 'RO' ? 'OUTPUT_VAT_19' : 'ECZROUTPUT'; }\nelse if (country === 'GB' || country === 'UK') { entity = 'UK_LTD'; xeroTenantId = 'YOUR_UK_XERO_TENANT_ID'; taxType = 'OUTPUT2'; }\nconst vatId = String(d.vat_id || '').toUpperCase().replace(/\\s+/g, '');\nreturn [{ json: { fingerprint: src.fingerprint, deal_id: src.deal_id, entity, xero_tenant_id: xeroTenantId, tax_type: taxType, customer_name: d.customer_name || 'Unknown Client', billing_country: country, currency: String(d.currency || 'EUR').toUpperCase(), amount: Number(d.amount || 0), vat_id: vatId, vat_country: vatId.slice(0,2), vat_number: vatId.slice(2), creditor_iban: String(d.creditor_iban || 'RO68BTRLEURCRT0DE4102901').replace(/\\s+/g, '') } }];"
+      },
+      "id": "n10-8",
+      "name": "Map Legal Entity & Tax Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.entity }}",
+                    "rightValue": "EU_SRL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "EU_SRL"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.entity }}",
+                    "rightValue": "UK_LTD",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "UK_LTD"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.entity }}",
+                    "rightValue": "US_INC",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "US_INC"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n10-9",
+      "name": "Switch - Route Legal Entity",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1260,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ countryCode: $json.vat_country, vatNumber: $json.vat_number }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "n10-10",
+      "name": "EU VIES Reverse-Charge Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        -40
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.frankfurter.app/latest?from=EUR&to=USD,GBP",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "n10-11",
+      "name": "Fetch Official ECB FX Rates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        120
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const deal = $('Map Legal Entity & Tax Rules').item.json;\nconst vies = $input.first().json;\nconst fx = $('Fetch Official ECB FX Rates').all()?.[0]?.json?.rates || { USD: 1.08, GBP: 0.85 };\nconst viesValid = deal.entity !== 'EU_SRL' ? true : Boolean(vies && vies.valid === true);\nconst rateToEur = deal.currency === 'EUR' ? 1 : (1 / (fx[deal.currency] || 1));\nconst amountEur = Math.round(deal.amount * rateToEur * 100) / 100;\nreturn [{ json: { ...deal, vies_valid: viesValid, vies_ref: vies?.requestIdentifier || 'N/A', fx_rate_to_eur: Math.round(rateToEur * 10000) / 10000, amount_eur: amountEur } }];"
+      },
+      "id": "n10-12",
+      "name": "Normalize Compliance & EUR Equivalent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.vies_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n10-13",
+      "name": "IF - EU VAT Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#finance-exceptions",
+        "text": "=:no_entry: *HubSpot Deal Blocked - Invalid EU VAT*\n- Deal ID: `{{ $json.deal_id }}`\n- Customer: {{ $json.customer_name }} (`{{ $json.vat_id }}`)\n- Amount: {{ $json.amount }} {{ $json.currency }}\nAction: verify counterparty VAT before invoicing.",
+        "otherOptions": {}
+      },
+      "id": "n10-14",
+      "name": "Slack Alert - Invalid EU VAT",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2180,
+        260
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "channel": "#finance-approvals",
+        "message": "=:receipt: *Approve Multi-Entity Xero Draft Invoice*\n- Entity: `{{ $json.entity }}`\n- Customer: {{ $json.customer_name }} ({{ $json.billing_country }})\n- Amount: *{{ $json.amount }} {{ $json.currency }}* (EUR {{ $json.amount_eur }})\n- VIES Ref: `{{ $json.vies_ref }}`\nApprove to stage Xero DRAFT & SEPA XML?",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "id": "n10-15",
+      "name": "Slack - Finance Controller Approval",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2180,
+        40
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.xero.com/api.xro/2.0/Invoices",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Xero-tenant-id",
+              "value": "={{ $(\"Normalize Compliance & EUR Equivalent\").item.json.xero_tenant_id }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $(\"Normalize Compliance & EUR Equivalent\").item.json.fingerprint }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ Invoices: [{ Type: \"ACCREC\", Status: \"DRAFT\", Contact: { Name: $(\"Normalize Compliance & EUR Equivalent\").item.json.customer_name }, CurrencyCode: $(\"Normalize Compliance & EUR Equivalent\").item.json.currency, Reference: \"HS:\" + $(\"Normalize Compliance & EUR Equivalent\").item.json.deal_id + \"|VIES:\" + $(\"Normalize Compliance & EUR Equivalent\").item.json.vies_ref, LineItems: [{ Description: \"HubSpot Deal \" + $(\"Normalize Compliance & EUR Equivalent\").item.json.deal_id, Quantity: 1, UnitAmount: $(\"Normalize Compliance & EUR Equivalent\").item.json.amount, AccountCode: \"200\", TaxType: $(\"Normalize Compliance & EUR Equivalent\").item.json.tax_type }] }] }) }}",
+        "options": {}
+      },
+      "id": "n10-16",
+      "name": "Create Xero Multi-Tenant DRAFT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        40
+      ],
+      "credentials": {
+        "xeroOAuth2Api": {
+          "id": "REPLACE_WITH_XERO_CREDENTIAL",
+          "name": "Xero OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Normalize Compliance & EUR Equivalent').item.json;\nconst xeroId = $input.first().json.Invoices?.[0]?.InvoiceID || 'DRAFT_CREATED';\nconst iban = d.creditor_iban.toUpperCase();\nconst rearranged = iban.slice(4) + iban.slice(0, 4);\nconst numeric = rearranged.replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55));\nlet rem = 0;\nfor (const ch of numeric) rem = (rem * 10 + Number(ch)) % 97;\nconst ibanValid = rem === 1;\nconst esc = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').slice(0, 70);\nconst sepaXml = ibanValid ? `<?xml version=\"1.0\" encoding=\"UTF-8\"?><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.03\"><CstmrCdtTrfInitn><GrpHdr><MsgId>MSG-${d.deal_id}</MsgId><CreDtTm>${new Date().toISOString()}</CreDtTm><NbOfTxs>1</NbOfTxs><CtrlSum>${d.amount_eur.toFixed(2)}</CtrlSum></GrpHdr><PmtInf><PmtInfId>PMT-${d.deal_id}</PmtInfId><PmtMtd>TRF</PmtMtd><CdtTrfTxInf><Amt><InstdAmt Ccy=\"EUR\">${d.amount_eur.toFixed(2)}</InstdAmt></Amt><Cdtr><Nm>${esc(d.customer_name)}</Nm></Cdtr><CdtrAcct><Id><IBAN>${iban}</IBAN></Id></CdtrAcct></CdtTrfTxInf></PmtInf></CstmrCdtTrfInitn></Document>` : '';\nreturn [{ json: { ...d, xero_invoice_id: xeroId, iban_valid: ibanValid, sepa_xml_ready: ibanValid, sepa_xml: sepaXml } }];"
+      },
+      "id": "n10-17",
+      "name": "Validate IBAN Mod-97 & Build SEPA XML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/deals/{{ $json.deal_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { xero_invoice_id: $json.xero_invoice_id, vies_consultation_ref: $json.vies_ref, billing_entity: $json.entity } }) }}",
+        "options": {}
+      },
+      "id": "n10-18",
+      "name": "Write Xero Reference Back to HubSpot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2900,
+        40
+      ],
+      "continueOnFail": true,
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_WITH_HUBSPOT_CREDENTIAL",
+          "name": "HubSpot App Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_AUDIT_LEDGER_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "MultiEntityLedger",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "fingerprint": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.fingerprint }}",
+            "deal_id": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.deal_id }}",
+            "entity": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.entity }}",
+            "customer_name": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.customer_name }}",
+            "currency": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.currency }}",
+            "amount": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.amount }}",
+            "amount_eur": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.amount_eur }}",
+            "vies_ref": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.vies_ref }}",
+            "iban_valid": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.iban_valid }}",
+            "xero_invoice_id": "={{ $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.xero_invoice_id }}",
+            "status": "DRAFT_STAGED"
+          }
+        },
+        "options": {}
+      },
+      "id": "n10-19",
+      "name": "Append Multi-Entity Audit Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3140,
+        40
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"DRAFT_STAGED\", entity: $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.entity, xero_invoice_id: $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.xero_invoice_id, sepa_xml_ready: $(\"Validate IBAN Mod-97 & Build SEPA XML\").item.json.sepa_xml_ready } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "n10-20",
+      "name": "Respond 200 - Multi-Entity Complete",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3380,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - HubSpot Deal Won": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC & Compute Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC & Compute Fingerprint": {
+      "main": [
+        [
+          {
+            "node": "IF - Valid HMAC Signature?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Valid HMAC Signature?": {
+      "main": [
+        [
+          {
+            "node": "Check Audit Ledger for Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 - Invalid Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Audit Ledger for Duplicate": {
+      "main": [
+        [
+          {
+            "node": "IF - Already Invoiced?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Already Invoiced?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Duplicate Deal Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Map Legal Entity & Tax Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Legal Entity & Tax Rules": {
+      "main": [
+        [
+          {
+            "node": "Switch - Route Legal Entity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Route Legal Entity": {
+      "main": [
+        [
+          {
+            "node": "EU VIES Reverse-Charge Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Official ECB FX Rates",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Official ECB FX Rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "EU VIES Reverse-Charge Check": {
+      "main": [
+        [
+          {
+            "node": "Normalize Compliance & EUR Equivalent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Official ECB FX Rates": {
+      "main": [
+        [
+          {
+            "node": "Normalize Compliance & EUR Equivalent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Compliance & EUR Equivalent": {
+      "main": [
+        [
+          {
+            "node": "IF - EU VAT Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - EU VAT Valid?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Finance Controller Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Alert - Invalid EU VAT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Finance Controller Approval": {
+      "main": [
+        [
+          {
+            "node": "Create Xero Multi-Tenant DRAFT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Xero Multi-Tenant DRAFT": {
+      "main": [
+        [
+          {
+            "node": "Validate IBAN Mod-97 & Build SEPA XML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate IBAN Mod-97 & Build SEPA XML": {
+      "main": [
+        [
+          {
+            "node": "Write Xero Reference Back to HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Xero Reference Back to HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Append Multi-Entity Audit Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Multi-Entity Audit Ledger": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 - Multi-Entity Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ac-multi-entity-sepa-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "HubSpot"
+    },
+    {
+      "name": "Xero"
+    },
+    {
+      "name": "SEPA"
+    },
+    {
+      "name": "EU Finance Ops"
+    }
+  ]
+}

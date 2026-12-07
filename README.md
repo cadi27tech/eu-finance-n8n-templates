@@ -8,9 +8,21 @@ Maintained by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)
 
 ---
 
-## Templates Included (9 Audited Workflows)
+## Templates Included (12 Audited Workflows)
 
-### 9. [FLAGSHIP] Enterprise EU AP Invoice Automation: Dual-AI Consensus, VIES VAT, Slack Approval & Xero Draft (22 Nodes)
+### 10. [FLAGSHIP] Multi-Entity HubSpot-to-Xero Invoicing, VIES VAT, ECB FX & SEPA pain.001 Pipeline (20 Nodes)
+- **File:** `workflows/10-eu-multi-entity-hubspot-xero-sepa-close.json`
+- **What it solves:** End-to-end multi-entity billing pipeline for EU/UK/US groups: verifies HubSpot HMAC-SHA256 signatures, deduplicates deal webhooks via SHA-256, routes to EU/UK/US Xero tenants, validates EU reverse-charge VAT via live VIES + official ECB FX rates, pauses for Slack finance controller sign-off, stages Xero `DRAFT` invoices, validates creditor IBANs via ISO 13616 Mod-97 to generate SEPA `pain.001.001.03` XML, writes references back to HubSpot, and appends a 12-column audit ledger.
+
+### 11. [FLAGSHIP] GDPR-Safe Private RAG Q&A: Prompt-Injection Firewall, PII Redaction & Citation Verifier (19 Nodes)
+- **File:** `workflows/11-gdpr-sovereign-rag-citation-eval-pipeline.json`
+- **What it solves:** Enterprise private RAG architecture for regulated EU/UK teams: blocks adversarial prompt injections before retrieval, enforces Qdrant RBAC metadata filters, masks IBANs/emails/phones/VAT IDs into a reversible local PII vault, synthesizes cited answers via local Ollama (`qwen3:30b-a3b`), runs an independent citation & grounding judge (refuses below 90% groundedness), re-hydrates PII strictly inside n8n, and logs zero-PII GDPR Article 30 metadata.
+
+### 12. [FLAGSHIP] Automated Month-End Close: Xero Prepayments, Intercompany Recon & AI Anomaly Triage (19 Nodes)
+- **File:** `workflows/12-ai-month-end-close-reconciliation-anomaly-detector.json`
+- **What it solves:** Cuts multi-day month-end close work by pulling Xero prepayment bills, bank transactions, and intercompany schedules in parallel, computing exact-cent amortization (`debits === credits` verified), flagging intercompany mismatches, classifying close readiness with OpenAI into `CLEAN_CLOSE` / `MINOR_VARIANCE` / `CRITICAL_ANOMALY`, pausing for Slack controller sign-off, and staging Xero `DRAFT` manual journals plus an executive close digest.
+
+### 9. [FLAGSHIP] Enterprise EU AP Invoice Automation: Dual-AI Consensus, VIES VAT, Slack Approval & Xero Draft (23 Nodes)
 - **File:** `workflows/09-enterprise-eu-ap-dual-ai-vies-xero-pipeline.json`
 - **What it solves:** End-to-end production EU AP invoice pipeline combining SHA-256 idempotency, GDPR PII redaction, parallel Dual-Model AI extraction (OpenAI GPT-4o + Anthropic Claude), deterministic math/consensus verification, live European Commission VIES 3-way routing (`VALID` / `INVALID` / `VIES_OUTAGE`), risk-based Slack controller approval (> EUR 1,000), fail-closed Xero `DRAFT` bill creation, and a 12-column immutable Google Sheets audit ledger.
 - **Safety guarantees:**

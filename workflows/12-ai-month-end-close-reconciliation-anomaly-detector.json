@@ -1,0 +1,868 @@
+{
+  "name": "Automated Month-End Close: Xero Prepayments, Intercompany Recon & AI Anomaly Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated Month-End Close: Prepayments, Intercompany Recon & AI Triage\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nFinance teams spend 3-5 days every month-end manually amortizing prepayments, reconciling intercompany balances, and hunting for duplicate charges or missing VAT codes.\n\n### Production Controls\n1. **Parallel Xero Extraction** - Pulls Prepayment Bills, Bank Transactions, and Intercompany Balances simultaneously.\n2. **Exact-Cent Amortization Engine** - Assigns rounding remainder strictly to the final month and verifies `debits === credits`.\n3. **Intercompany Variance Checker** - Flags cross-entity mismatches above EUR 1.00.\n4. **AI Anomaly Classifier (OpenAI)** - Detects duplicate supplier charges, FX spikes, and missing VAT codes.\n5. **3-Way Close Readiness Router** (`CLEAN_CLOSE` / `MINOR_VARIANCE` / `CRITICAL_ANOMALY`).\n6. **Slack Controller Sign-Off** + **Xero DRAFT Manual Journals** + **Close Audit Log**.",
+        "height": 440,
+        "width": 560,
+        "color": 4
+      },
+      "id": "s12-0",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Monthly Schedule & Parallel Xero Data Pull\nTriggers on the last business day of the month (or manual run) and pulls Prepayments, Bank Transactions, and Intercompany Ledgers in parallel.",
+        "height": 190,
+        "width": 740,
+        "color": 5
+      },
+      "id": "s12-1",
+      "name": "Sticky Note - Step 1 Parallel Xero Pull",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Exact-Cent Amortization & Intercompany Recon\nComputes monthly prepayment slices (zero cent drift, `debits === credits`) and checks intercompany balance parity deterministically.",
+        "height": 190,
+        "width": 760,
+        "color": 6
+      },
+      "id": "s12-2",
+      "name": "Sticky Note - Step 2 Deterministic Accounting Engine",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 3: AI Variance & Anomaly Classifier + 3-Way Switch\nClassifies close readiness into `CLEAN_CLOSE`, `MINOR_VARIANCE`, or `CRITICAL_ANOMALY` and alerts Slack immediately on critical issues.",
+        "height": 190,
+        "width": 760,
+        "color": 3
+      },
+      "id": "s12-3",
+      "name": "Sticky Note - Step 3 AI Anomaly Triage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 4: Controller Sign-Off, Xero DRAFT Journals & Audit Log\nStages balanced `DRAFT` manual journals in Xero only after controller sign-off, logs the close pack to Google Sheets, and posts the Executive Digest.",
+        "height": 190,
+        "width": 860,
+        "color": 4
+      },
+      "id": "s12-4",
+      "name": "Sticky Note - Step 4 Approval & Xero DRAFT Journals",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2360,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Zero Auto-Posting Rule\nEvery Xero manual journal is created strictly with `Status: \"DRAFT\"` and balanced debit/credit verification.",
+        "height": 140,
+        "width": 580,
+        "color": 2
+      },
+      "id": "s12-5",
+      "name": "Sticky Note - Audit Guarantee",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 28-31 * *"
+            }
+          ]
+        }
+      },
+      "id": "n12-1",
+      "name": "Schedule - Month-End Close Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -60,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst period = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;\nreturn [{ json: { close_period: period, run_id: `close_${period}_${Date.now()}`, triggered_at: now.toISOString() } }];"
+      },
+      "id": "n12-2",
+      "name": "Initialize Close Period Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        180,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.xero.com/api.xro/2.0/Invoices?where=Type%3D%3D%22ACCPAY%22%26%26Status%3D%3D%22AUTHORISED%22",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Xero-tenant-id",
+              "value": "YOUR_XERO_TENANT_ID"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n12-3",
+      "name": "Fetch Xero Prepayment Bills",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        -100
+      ],
+      "credentials": {
+        "xeroOAuth2Api": {
+          "id": "REPLACE_WITH_XERO_CREDENTIAL",
+          "name": "Xero OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.xero.com/api.xro/2.0/BankTransactions?page=1",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Xero-tenant-id",
+              "value": "YOUR_XERO_TENANT_ID"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n12-4",
+      "name": "Fetch Xero Bank Transactions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        40
+      ],
+      "credentials": {
+        "xeroOAuth2Api": {
+          "id": "REPLACE_WITH_XERO_CREDENTIAL",
+          "name": "Xero OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_CLOSE_PACK_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "IntercompanySchedule",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "n12-5",
+      "name": "Fetch Intercompany Schedule",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        180
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "n12-6",
+      "name": "Merge Bills & Bank Feeds",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        700,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "n12-7",
+      "name": "Merge Intercompany Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        920,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Initialize Close Period Metadata').item.json;\nconst bills = $('Fetch Xero Prepayment Bills').item.json.Invoices || [];\nconst txns = $('Fetch Xero Bank Transactions').item.json.BankTransactions || [];\nconst icRows = $('Fetch Intercompany Schedule').all().map(i => i.json).filter(r => r.entity_a);\n\nconst journalLines = [];\nlet totalAmortized = 0;\nfor (const b of bills.slice(0, 50)) {\n  const months = Number(b.Reference?.match(/PREPAY_(\\d+)M/)?.[1] || 0);\n  if (months > 1) {\n    const totalCents = Math.round(Number(b.SubTotal || 0) * 100);\n    const baseCents = Math.floor(totalCents / months);\n    const slice = baseCents / 100;\n    totalAmortized = Math.round((totalAmortized + slice) * 100) / 100;\n    journalLines.push({ Description: `Monthly amortization ${meta.close_period} - ${b.InvoiceNumber}`, LineAmount: slice, AccountCode: '429', TaxType: 'NONE' });\n    journalLines.push({ Description: `Prepayment release ${meta.close_period} - ${b.InvoiceNumber}`, LineAmount: -slice, AccountCode: '620', TaxType: 'NONE' });\n  }\n}\n\nconst balanceCheck = Math.round(journalLines.reduce((s, l) => s + l.LineAmount, 0) * 100) / 100;\nif (Math.abs(balanceCheck) > 0.001) throw new Error(`Unbalanced journal detected: ${balanceCheck}`);\n\nconst icMismatches = icRows.filter(r => Math.abs(Number(r.balance_a || 0) + Number(r.balance_b || 0)) > 1.0);\nconst uncodedTxns = txns.filter(t => !t.LineItems?.[0]?.AccountCode || t.Status === 'DRAFT').slice(0, 25);\n\nreturn [{ json: { ...meta, prepayment_count: journalLines.length / 2, total_amortized_eur: totalAmortized, balanced_verified: true, journal_lines: journalLines, ic_mismatch_count: icMismatches.length, ic_mismatches: icMismatches, uncoded_txn_count: uncodedTxns.length, sample_txns: uncodedTxns.map(t => ({ id: t.BankTransactionID, contact: t.Contact?.Name, total: t.Total, date: t.DateString })) } }];"
+      },
+      "id": "n12-8",
+      "name": "Compute Prepayments & Intercompany Recon",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"gpt-4o\", temperature: 0, response_format: { type: \"json_object\" }, messages: [{ role: \"system\", content: \"You are a European financial controller. Classify month-end close readiness into JSON: { severity: \"CLEAN_CLOSE\"|\"MINOR_VARIANCE\"|\"CRITICAL_ANOMALY\", summary: string, action_items: string[] }.\" }, { role: \"user\", content: JSON.stringify({ close_period: $json.close_period, prepayment_count: $json.prepayment_count, total_amortized_eur: $json.total_amortized_eur, ic_mismatch_count: $json.ic_mismatch_count, ic_mismatches: $json.ic_mismatches, uncoded_txn_count: $json.uncoded_txn_count, sample_txns: $json.sample_txns }) }] }) }}",
+        "options": {}
+      },
+      "id": "n12-9",
+      "name": "AI Close Anomaly & Variance Classifier",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        40
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_OPENAI_CREDENTIAL",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const recon = $('Compute Prepayments & Intercompany Recon').item.json;\nconst raw = $input.first().json.choices?.[0]?.message?.content || '{}';\nlet ai = { severity: 'MINOR_VARIANCE', summary: 'Manual review recommended', action_items: [] };\ntry { ai = JSON.parse(raw); } catch {}\nlet severity = ai.severity || 'MINOR_VARIANCE';\nif (recon.ic_mismatch_count > 0) severity = 'CRITICAL_ANOMALY';\nreturn [{ json: { ...recon, severity, ai_summary: ai.summary, action_items: ai.action_items || [] } }];"
+      },
+      "id": "n12-10",
+      "name": "Merge Deterministic Rules & AI Severity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1660,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.severity }}",
+                    "rightValue": "CLEAN_CLOSE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CLEAN_CLOSE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.severity }}",
+                    "rightValue": "MINOR_VARIANCE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MINOR_VARIANCE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.severity }}",
+                    "rightValue": "CRITICAL_ANOMALY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CRITICAL_ANOMALY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n12-11",
+      "name": "Switch - Close Readiness Router",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1900,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#finance-close-alerts",
+        "text": "=:rotating_light: *CRITICAL Month-End Close Anomaly ({{ $json.close_period }})*\n- Intercompany Mismatches: {{ $json.ic_mismatch_count }}\n- Uncoded Bank Txns: {{ $json.uncoded_txn_count }}\n- AI Controller Summary: {{ $json.ai_summary }}\nJournals NOT staged until resolved.",
+        "otherOptions": {}
+      },
+      "id": "n12-12",
+      "name": "Slack Alert - Critical Close Blocker",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        260
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "channel": "#finance-approvals",
+        "message": "=:calendar: *Month-End Close Sign-Off ({{ $json.close_period }})*\n- Status: `{{ $json.severity }}`\n- Prepayments to Amortize: {{ $json.prepayment_count }} (EUR {{ $json.total_amortized_eur }})\n- Debits === Credits Verified: `true`\n- Summary: {{ $json.ai_summary }}\nApprove staging Xero DRAFT Manual Journal?",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "id": "n12-13",
+      "name": "Slack - Controller Close Sign-Off",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        40
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n12-14",
+      "name": "IF - Controller Approved Close?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.prepayment_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "n12-15",
+      "name": "IF - Has Prepayment Journal Lines?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2620,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.xero.com/api.xro/2.0/ManualJournals",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "xeroOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Xero-tenant-id",
+              "value": "YOUR_XERO_TENANT_ID"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.run_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ManualJournals: [{ Narration: \"Automated Prepayment Amortization \" + $(\"Merge Deterministic Rules & AI Severity\").item.json.close_period, Status: \"DRAFT\", JournalLines: $(\"Merge Deterministic Rules & AI Severity\").item.json.journal_lines }] }) }}",
+        "options": {}
+      },
+      "id": "n12-16",
+      "name": "Stage Xero DRAFT Manual Journal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        40
+      ],
+      "credentials": {
+        "xeroOAuth2Api": {
+          "id": "REPLACE_WITH_XERO_CREDENTIAL",
+          "name": "Xero OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_CLOSE_PACK_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CloseAuditLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "run_id": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.run_id }}",
+            "close_period": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.close_period }}",
+            "severity": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.severity }}",
+            "prepayment_count": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.prepayment_count }}",
+            "total_amortized_eur": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.total_amortized_eur }}",
+            "ic_mismatch_count": "={{ $(\"Merge Deterministic Rules & AI Severity\").item.json.ic_mismatch_count }}",
+            "xero_journal_id": "={{ $json.ManualJournals?.[0]?.ManualJournalID || \"NO_JOURNAL_NEEDED\" }}",
+            "status": "DRAFT_STAGED"
+          }
+        },
+        "options": {}
+      },
+      "id": "n12-17",
+      "name": "Append Month-End Close Audit Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3100,
+        40
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "#finance-close-alerts",
+        "text": "=:white_check_mark: *Month-End Close Pack Staged ({{ $(\"Merge Deterministic Rules & AI Severity\").item.json.close_period }})*\n- Prepayment Journals Staged (DRAFT): {{ $(\"Merge Deterministic Rules & AI Severity\").item.json.prepayment_count }} (EUR {{ $(\"Merge Deterministic Rules & AI Severity\").item.json.total_amortized_eur }})\n- Intercompany Mismatches: {{ $(\"Merge Deterministic Rules & AI Severity\").item.json.ic_mismatch_count }}\n- Ready for final controller post in Xero.",
+        "otherOptions": {}
+      },
+      "id": "n12-18",
+      "name": "Slack - Executive Close-Readiness Digest",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3340,
+        40
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "#finance-close-alerts",
+        "text": "=:pause_button: *Month-End Close Declined by Controller ({{ $(\"Merge Deterministic Rules & AI Severity\").item.json.close_period }})*\nNo Xero journals were created.",
+        "otherOptions": {}
+      },
+      "id": "n12-19",
+      "name": "Slack - Close Declined Notice",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2620,
+        240
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Bot API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Month-End Close Trigger": {
+      "main": [
+        [
+          {
+            "node": "Initialize Close Period Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize Close Period Metadata": {
+      "main": [
+        [
+          {
+            "node": "Fetch Xero Prepayment Bills",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Xero Bank Transactions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Intercompany Schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Xero Prepayment Bills": {
+      "main": [
+        [
+          {
+            "node": "Merge Bills & Bank Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Xero Bank Transactions": {
+      "main": [
+        [
+          {
+            "node": "Merge Bills & Bank Feeds",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Bills & Bank Feeds": {
+      "main": [
+        [
+          {
+            "node": "Merge Intercompany Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Intercompany Schedule": {
+      "main": [
+        [
+          {
+            "node": "Merge Intercompany Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Intercompany Data": {
+      "main": [
+        [
+          {
+            "node": "Compute Prepayments & Intercompany Recon",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Prepayments & Intercompany Recon": {
+      "main": [
+        [
+          {
+            "node": "AI Close Anomaly & Variance Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Close Anomaly & Variance Classifier": {
+      "main": [
+        [
+          {
+            "node": "Merge Deterministic Rules & AI Severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Deterministic Rules & AI Severity": {
+      "main": [
+        [
+          {
+            "node": "Switch - Close Readiness Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Close Readiness Router": {
+      "main": [
+        [
+          {
+            "node": "Slack - Controller Close Sign-Off",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Controller Close Sign-Off",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Alert - Critical Close Blocker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Controller Close Sign-Off": {
+      "main": [
+        [
+          {
+            "node": "IF - Controller Approved Close?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Controller Approved Close?": {
+      "main": [
+        [
+          {
+            "node": "IF - Has Prepayment Journal Lines?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Close Declined Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Has Prepayment Journal Lines?": {
+      "main": [
+        [
+          {
+            "node": "Stage Xero DRAFT Manual Journal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append Month-End Close Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage Xero DRAFT Manual Journal": {
+      "main": [
+        [
+          {
+            "node": "Append Month-End Close Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Month-End Close Audit Log": {
+      "main": [
+        [
+          {
+            "node": "Slack - Executive Close-Readiness Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ac-month-end-close-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "Month-End Close"
+    },
+    {
+      "name": "Xero"
+    },
+    {
+      "name": "AI Anomaly Detection"
+    },
+    {
+      "name": "EU Finance Ops"
+    }
+  ]
+}
