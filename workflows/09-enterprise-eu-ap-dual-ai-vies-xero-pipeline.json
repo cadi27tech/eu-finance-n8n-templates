@@ -46,7 +46,8 @@
       "position": [
         640,
         -220
-      ]
+      ],
+      "type": "n8n-nodes-base.stickyNote"
     },
     {
       "parameters": {
@@ -61,7 +62,8 @@
       "position": [
         1460,
         -220
-      ]
+      ],
+      "type": "n8n-nodes-base.stickyNote"
     },
     {
       "parameters": {
@@ -76,7 +78,8 @@
       "position": [
         2100,
         -220
-      ]
+      ],
+      "type": "n8n-nodes-base.stickyNote"
     },
     {
       "parameters": {
@@ -91,7 +94,8 @@
       "position": [
         2780,
         -220
-      ]
+      ],
+      "type": "n8n-nodes-base.stickyNote"
     },
     {
       "parameters": {
@@ -106,7 +110,8 @@
       "position": [
         3460,
         -220
-      ]
+      ],
+      "type": "n8n-nodes-base.stickyNote"
     },
     {
       "parameters": {
