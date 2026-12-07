@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Enterprise EU AP Invoice Automation (Dual-AI + VIES + Slack + Xero)\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### What This Production Workflow Solves\nSingle-LLM invoice readers hallucinate line totals, duplicate webhooks post double bills, and unvalidated EU VAT IDs fail audits.\n\n### Architecture Guarantees\n1. **SHA-256 Idempotency Guard** - Deduplicates repeated invoice deliveries before any AI spend.\n2. **GDPR PII Redaction** - Masks IBANs, emails, and phones before calling external LLMs.\n3. **Dual-Model Consensus (OpenAI + Claude)** - Runs two independent LLMs in parallel and verifies `subtotal + vat === total`.\n4. **Live EU VIES 3-Way Router** - Handles Valid VAT, Invalid VAT, and VIES Outage (`MS_UNAVAILABLE`) separately.\n5. **Risk-Based Slack Approval** - Bills > EUR 1,000 pause for controller approval before touching Xero.\n6. **Fail-Closed Xero DRAFT + Audit Ledger** - Never auto-posts; writes a 12-column audit record.",
-        "height": 460,
+        "content": "## Enterprise EU AP Invoice Automation (Dual-AI + VIES + Slack + Xero)\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### What This Production Workflow Solves\nSingle-LLM invoice readers hallucinate line totals, duplicate webhooks post double bills, and unvalidated EU VAT IDs fail audits.\n\n### Architecture Guarantees\n1. **SHA-256 Idempotency Guard** - Deduplicates repeated invoice deliveries before any AI spend.\n2. **GDPR PII Redaction** - Masks IBANs, emails, and phones before calling external LLMs.\n3. **Dual-Model Consensus (OpenAI + Claude)** - Runs two independent LLMs in parallel and verifies `subtotal + vat === total`.\n4. **Live EU VIES 3-Way Router** - Handles Valid VAT, Invalid VAT, and VIES Outage (`MS_UNAVAILABLE`) separately.\n5. **Risk-Based Slack Approval** - Bills > EUR 1,000 pause for controller approval before touching Xero.\n6. **Fail-Closed Xero DRAFT + Audit Ledger** - Never auto-posts; writes a 12-column audit record.\n\n### Quick Setup Checklist\n- [ ] Connect your credentials (zero secrets stored in JSON)\n- [ ] Replace placeholder IDs (YOUR_*_ID)\n- [ ] Test against a sandbox tenant before enabling production trigger",
+        "height": 560,
         "width": 540,
         "color": 4
       },
@@ -19,8 +19,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 1: Intake & Idempotency Guard\nAccepts invoice JSON/text via Webhook or manual test, computes a deterministic SHA-256 fingerprint, and checks the Audit Ledger to short-circuit duplicates with HTTP 200.",
-        "height": 200,
+        "content": "### Step 1: Intake & Idempotency Guard\nAccepts invoice JSON/text via Webhook or manual test, computes a deterministic SHA-256 fingerprint, and checks the Audit Ledger to short-circuit duplicates with HTTP 200.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 660,
         "color": 5
       },
@@ -35,8 +35,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 2: GDPR PII Redaction & Parallel Dual-AI Extraction\nMasks IBANs, emails, and phone numbers into reversible tokens, then calls OpenAI GPT-4o and Anthropic Claude in parallel so no single model can hallucinate ledger figures.",
-        "height": 200,
+        "content": "### Step 2: GDPR PII Redaction & Parallel Dual-AI Extraction\nMasks IBANs, emails, and phone numbers into reversible tokens, then calls OpenAI GPT-4o and Anthropic Claude in parallel so no single model can hallucinate ledger figures.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 760,
         "color": 6
       },
@@ -51,8 +51,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 3: Consensus & Math Invariant Gate\nMerges both AI extractions, enforces exact field-by-field agreement and `subtotal + vat === total`, and re-hydrates PII locally. Any mismatch routes to Finance Exception Alert.",
-        "height": 200,
+        "content": "### Step 3: Consensus & Math Invariant Gate\nMerges both AI extractions, enforces exact field-by-field agreement and `subtotal + vat === total`, and re-hydrates PII locally. Any mismatch routes to Finance Exception Alert.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 580,
         "color": 3
       },
@@ -67,8 +67,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 4: Live EU VIES VAT Check (3-Way Switch)\nCalls the official European Commission VIES REST API. Routes `VALID` forward, `INVALID` to compliance review, and `VIES_OUTAGE` to retry queue.",
-        "height": 200,
+        "content": "### Step 4: Live EU VIES VAT Check (3-Way Switch)\nCalls the official European Commission VIES REST API. Routes `VALID` forward, `INVALID` to compliance review, and `VIES_OUTAGE` to retry queue.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 620,
         "color": 5
       },
@@ -83,8 +83,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 5: Risk-Based Human Approval (Slack)\nBills above EUR 1,000 trigger an interactive Slack approval gate. Bills <= EUR 1,000 fast-track directly to Xero DRAFT creation.",
-        "height": 200,
+        "content": "### Step 5: Risk-Based Human Approval (Slack)\nBills above EUR 1,000 trigger an interactive Slack approval gate. Bills <= EUR 1,000 fast-track directly to Xero DRAFT creation.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 620,
         "color": 2
       },
@@ -99,8 +99,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 6: Xero DRAFT Bill + Immutable 12-Column Audit Log\nStages strictly a `DRAFT` bill in Xero, appends VIES consultation reference + dual-AI consensus evidence to Google Sheets, and notifies Slack.",
-        "height": 200,
+        "content": "### Step 6: Xero DRAFT Bill + Immutable 12-Column Audit Log\nStages strictly a `DRAFT` bill in Xero, appends VIES consultation reference + dual-AI consensus evidence to Google Sheets, and notifies Slack.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 720,
         "color": 4
       },

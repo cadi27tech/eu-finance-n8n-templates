@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Multi-Entity HubSpot-to-Xero Invoicing & SEPA pain.001 Pipeline\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nMulti-entity EU/UK/US groups waste hours converting closed-won CRM deals into entity-specific Xero invoices, validating EU reverse-charge VAT, converting FX rates, and generating bank-ready SEPA XML files.\n\n### Production Controls\n1. **HMAC-SHA256 Webhook Verification** + **SHA-256 Idempotency Guard**\n2. **3-Way Legal Entity Router** (EU / UK / US tenant mapping)\n3. **Live European Commission VIES Check** + **ECB Daily FX Lookup**\n4. **Slack Interactive Finance Approval** (`sendAndWait`)\n5. **Xero Multi-Tenant DRAFT Invoice** + **ISO 13616 IBAN Mod-97 & SEPA pain.001.001.03 XML**\n6. **HubSpot Write-Back & 12-Column Audit Ledger**",
-        "height": 440,
+        "content": "## Multi-Entity HubSpot-to-Xero Invoicing & SEPA pain.001 Pipeline\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nMulti-entity EU/UK/US groups waste hours converting closed-won CRM deals into entity-specific Xero invoices, validating EU reverse-charge VAT, converting FX rates, and generating bank-ready SEPA XML files.\n\n### Production Controls\n1. **HMAC-SHA256 Webhook Verification** + **SHA-256 Idempotency Guard**\n2. **3-Way Legal Entity Router** (EU / UK / US tenant mapping)\n3. **Live European Commission VIES Check** + **ECB Daily FX Lookup**\n4. **Slack Interactive Finance Approval** (`sendAndWait`)\n5. **Xero Multi-Tenant DRAFT Invoice** + **ISO 13616 IBAN Mod-97 & SEPA pain.001.001.03 XML**\n6. **HubSpot Write-Back & 12-Column Audit Ledger**\n\n### Quick Setup Checklist\n- [ ] Connect your credentials (zero secrets stored in JSON)\n- [ ] Replace placeholder IDs (YOUR_*_ID)\n- [ ] Test against a sandbox tenant before enabling production trigger",
+        "height": 560,
         "width": 560,
         "color": 4
       },
@@ -19,8 +19,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 1: HMAC Signature & Idempotency\nVerifies HubSpot webhook HMAC-SHA256 signature and checks the Audit Ledger to short-circuit duplicate deal webhooks with HTTP 200.",
-        "height": 190,
+        "content": "### Step 1: HMAC Signature & Idempotency\nVerifies HubSpot webhook HMAC-SHA256 signature and checks the Audit Ledger to short-circuit duplicate deal webhooks with HTTP 200.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 680,
         "color": 5
       },
@@ -35,8 +35,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 2: Multi-Entity Router, VIES VAT & ECB FX\nRoutes deals to EU, UK, or US legal entity rules, validates EU counterparty VAT via live VIES REST API, and pulls official ECB FX rates.",
-        "height": 190,
+        "content": "### Step 2: Multi-Entity Router, VIES VAT & ECB FX\nRoutes deals to EU, UK, or US legal entity rules, validates EU counterparty VAT via live VIES REST API, and pulls official ECB FX rates.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 820,
         "color": 6
       },
@@ -51,8 +51,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 3: Finance Sign-Off & Xero Multi-Tenant DRAFT\nPauses for Slack finance controller sign-off, then stages strictly a `DRAFT` invoice in the mapped Xero tenant with an `Idempotency-Key`.",
-        "height": 190,
+        "content": "### Step 3: Finance Sign-Off & Xero Multi-Tenant DRAFT\nPauses for Slack finance controller sign-off, then stages strictly a `DRAFT` invoice in the mapped Xero tenant with an `Idempotency-Key`.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 740,
         "color": 2
       },
@@ -67,8 +67,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 4: IBAN Mod-97, SEPA pain.001 XML & CRM Sync\nValidates creditor IBAN via ISO 13616 Mod-97, generates bank-ready SEPA `pain.001.001.03` XML, writes the Xero ID back to HubSpot, and logs 12 audit columns.",
-        "height": 190,
+        "content": "### Step 4: IBAN Mod-97, SEPA pain.001 XML & CRM Sync\nValidates creditor IBAN via ISO 13616 Mod-97, generates bank-ready SEPA `pain.001.001.03` XML, writes the Xero ID back to HubSpot, and logs 12 audit columns.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 860,
         "color": 4
       },

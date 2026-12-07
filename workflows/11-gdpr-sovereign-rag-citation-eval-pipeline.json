@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## GDPR-Safe Private RAG with Prompt Firewall & Citation Verifier\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nRegulated EU/UK teams (accountancy, legal, FinTech) need fast AI search over private documents, but naive RAG leaks PII to external APIs, falls for prompt injections, and fabricates uncited answers.\n\n### Architecture Guarantees\n1. **Deterministic Prompt-Injection Firewall** - Blocks jailbreaks & system-prompt exfiltration before retrieval.\n2. **RBAC Group Scope Filter** - Enforces user department/role permissions in Qdrant metadata filters.\n3. **Reversible GDPR PII Vault** - Masks IBANs, emails, phones, and national IDs before any LLM call.\n4. **Local/EU LLM Synthesis** (Ollama / Qwen3 or EU-hosted endpoint) with strict inline `[chunk_id]` citations.\n5. **Independent Citation & Grounding Verifier** - Refuses answers scoring below 90% groundedness.\n6. **Zero-PII Compliance Audit Log** - Stores token counts, latency, and grounding score (never raw PII).",
-        "height": 440,
+        "content": "## GDPR-Safe Private RAG with Prompt Firewall & Citation Verifier\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nRegulated EU/UK teams (accountancy, legal, FinTech) need fast AI search over private documents, but naive RAG leaks PII to external APIs, falls for prompt injections, and fabricates uncited answers.\n\n### Architecture Guarantees\n1. **Deterministic Prompt-Injection Firewall** - Blocks jailbreaks & system-prompt exfiltration before retrieval.\n2. **RBAC Group Scope Filter** - Enforces user department/role permissions in Qdrant metadata filters.\n3. **Reversible GDPR PII Vault** - Masks IBANs, emails, phones, and national IDs before any LLM call.\n4. **Local/EU LLM Synthesis** (Ollama / Qwen3 or EU-hosted endpoint) with strict inline `[chunk_id]` citations.\n5. **Independent Citation & Grounding Verifier** - Refuses answers scoring below 90% groundedness.\n6. **Zero-PII Compliance Audit Log** - Stores token counts, latency, and grounding score (never raw PII).\n\n### Quick Setup Checklist\n- [ ] Connect your credentials (zero secrets stored in JSON)\n- [ ] Replace placeholder IDs (YOUR_*_ID)\n- [ ] Test against a sandbox tenant before enabling production trigger",
+        "height": 560,
         "width": 560,
         "color": 4
       },
@@ -19,8 +19,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 1: Intake, Prompt-Injection Firewall & RBAC\nScans incoming queries for adversarial jailbreak patterns and enforces department-level RBAC before touching the vector store.",
-        "height": 190,
+        "content": "### Step 1: Intake, Prompt-Injection Firewall & RBAC\nScans incoming queries for adversarial jailbreak patterns and enforces department-level RBAC before touching the vector store.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 680,
         "color": 3
       },
@@ -35,8 +35,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 2: GDPR PII Redactor & Permissioned Qdrant Search\nMasks PII into local session tokens, generates an embedding, and retrieves only chunks matching the user RBAC groups.",
-        "height": 190,
+        "content": "### Step 2: GDPR PII Redactor & Permissioned Qdrant Search\nMasks PII into local session tokens, generates an embedding, and retrieves only chunks matching the user RBAC groups.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 820,
         "color": 5
       },
@@ -51,8 +51,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 3: Local/EU LLM Synthesis + Independent Citation Judge\nGenerates a cited answer, then runs a second verification pass to enforce >= 90% groundedness and zero unsupported claims.",
-        "height": 190,
+        "content": "### Step 3: Local/EU LLM Synthesis + Independent Citation Judge\nGenerates a cited answer, then runs a second verification pass to enforce >= 90% groundedness and zero unsupported claims.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 840,
         "color": 6
       },
@@ -67,8 +67,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 4: Local PII Re-Hydration & Zero-PII Audit Log\nRe-hydrates masked tokens strictly inside n8n, logs GDPR Article 30 metadata (zero raw PII) to Google Sheets, and returns the cited response.",
-        "height": 190,
+        "content": "### Step 4: Local PII Re-Hydration & Zero-PII Audit Log\nRe-hydrates masked tokens strictly inside n8n, logs GDPR Article 30 metadata (zero raw PII) to Google Sheets, and returns the cited response.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 800,
         "color": 4
       },

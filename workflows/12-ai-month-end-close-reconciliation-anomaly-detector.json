@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Automated Month-End Close: Prepayments, Intercompany Recon & AI Triage\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nFinance teams spend 3-5 days every month-end manually amortizing prepayments, reconciling intercompany balances, and hunting for duplicate charges or missing VAT codes.\n\n### Production Controls\n1. **Parallel Xero Extraction** - Pulls Prepayment Bills, Bank Transactions, and Intercompany Balances simultaneously.\n2. **Exact-Cent Amortization Engine** - Assigns rounding remainder strictly to the final month and verifies `debits === credits`.\n3. **Intercompany Variance Checker** - Flags cross-entity mismatches above EUR 1.00.\n4. **AI Anomaly Classifier (OpenAI)** - Detects duplicate supplier charges, FX spikes, and missing VAT codes.\n5. **3-Way Close Readiness Router** (`CLEAN_CLOSE` / `MINOR_VARIANCE` / `CRITICAL_ANOMALY`).\n6. **Slack Controller Sign-Off** + **Xero DRAFT Manual Journals** + **Close Audit Log**.",
-        "height": 440,
+        "content": "## Automated Month-End Close: Prepayments, Intercompany Recon & AI Triage\n\nBuilt by **Adrian Capraru** (`NEXFLOW DIGITAL S.R.L.`, EU VAT `RO54427176`)\nPortfolio: https://adriancapraru.com/ | Pre-Audit: https://cal.com/adriancapraru/pre-audit\n\n### Problem Solved\nFinance teams spend 3-5 days every month-end manually amortizing prepayments, reconciling intercompany balances, and hunting for duplicate charges or missing VAT codes.\n\n### Production Controls\n1. **Parallel Xero Extraction** - Pulls Prepayment Bills, Bank Transactions, and Intercompany Balances simultaneously.\n2. **Exact-Cent Amortization Engine** - Assigns rounding remainder strictly to the final month and verifies `debits === credits`.\n3. **Intercompany Variance Checker** - Flags cross-entity mismatches above EUR 1.00.\n4. **AI Anomaly Classifier (OpenAI)** - Detects duplicate supplier charges, FX spikes, and missing VAT codes.\n5. **3-Way Close Readiness Router** (`CLEAN_CLOSE` / `MINOR_VARIANCE` / `CRITICAL_ANOMALY`).\n6. **Slack Controller Sign-Off** + **Xero DRAFT Manual Journals** + **Close Audit Log**.\n\n### Quick Setup Checklist\n- [ ] Connect your credentials (zero secrets stored in JSON)\n- [ ] Replace placeholder IDs (YOUR_*_ID)\n- [ ] Test against a sandbox tenant before enabling production trigger",
+        "height": 560,
         "width": 560,
         "color": 4
       },
@@ -19,8 +19,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 1: Monthly Schedule & Parallel Xero Data Pull\nTriggers on the last business day of the month (or manual run) and pulls Prepayments, Bank Transactions, and Intercompany Ledgers in parallel.",
-        "height": 190,
+        "content": "### Step 1: Monthly Schedule & Parallel Xero Data Pull\nTriggers on the last business day of the month (or manual run) and pulls Prepayments, Bank Transactions, and Intercompany Ledgers in parallel.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 740,
         "color": 5
       },
@@ -35,8 +35,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 2: Exact-Cent Amortization & Intercompany Recon\nComputes monthly prepayment slices (zero cent drift, `debits === credits`) and checks intercompany balance parity deterministically.",
-        "height": 190,
+        "content": "### Step 2: Exact-Cent Amortization & Intercompany Recon\nComputes monthly prepayment slices (zero cent drift, `debits === credits`) and checks intercompany balance parity deterministically.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 760,
         "color": 6
       },
@@ -51,8 +51,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 3: AI Variance & Anomaly Classifier + 3-Way Switch\nClassifies close readiness into `CLEAN_CLOSE`, `MINOR_VARIANCE`, or `CRITICAL_ANOMALY` and alerts Slack immediately on critical issues.",
-        "height": 190,
+        "content": "### Step 3: AI Variance & Anomaly Classifier + 3-Way Switch\nClassifies close readiness into `CLEAN_CLOSE`, `MINOR_VARIANCE`, or `CRITICAL_ANOMALY` and alerts Slack immediately on critical issues.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 760,
         "color": 3
       },
@@ -67,8 +67,8 @@
     },
     {
       "parameters": {
-        "content": "### Step 4: Controller Sign-Off, Xero DRAFT Journals & Audit Log\nStages balanced `DRAFT` manual journals in Xero only after controller sign-off, logs the close pack to Google Sheets, and posts the Executive Digest.",
-        "height": 190,
+        "content": "### Step 4: Controller Sign-Off, Xero DRAFT Journals & Audit Log\nStages balanced `DRAFT` manual journals in Xero only after controller sign-off, logs the close pack to Google Sheets, and posts the Executive Digest.\n\n**Configuration:** Attach your credentials on the nodes framed inside this box before activating.\n**Inputs -> Outputs:** Deterministic JSON handoff with fail-closed validation.",
+        "height": 560,
         "width": 860,
         "color": 4
       },
